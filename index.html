@@ -1,0 +1,80 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cleanest Classroom</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--m:#0b6e69}body{font:16px system-ui;max-width:520px;margin:auto;padding:16px}
+input,select,button{font:inherit;width:100%;box-sizing:border-box;min-height:46px;margin:4px 0;padding:8px}
+.o{display:flex;gap:6px}button[aria-pressed=true],.go{background:var(--m);color:#fff;border:0;border-radius:8px}
+</style><h1>Cleanest Classroom</h1><main id="v">Loading…</main>
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import{getAuth,signInWithEmailAndPassword as signIn,sendPasswordResetEmail as reset,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import{getFirestore,doc,getDoc,getDocs,setDoc,addDoc,collection,query,where,serverTimestamp,Timestamp}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import{config}from"./config.js";
+import{sections}from"./sections.js";
+const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app),v=document.getElementById('v');
+const AREAS=['Front and board','Back','Sides','Floor and chairs','Trash bins','CR (comfort room)','Adjacent area'],DAYS=['Mon','Tue','Wed','Thu','Fri'];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const $=id=>document.getElementById(id);
+const all=async q=>(await getDocs(q)).docs.map(d=>({id:d.id,...d.data()}));
+// Philippine time (UTC+8)
+const now=()=>{const t=new Date(Date.now()+288e5);return{y:t.getUTCFullYear(),m:t.getUTCMonth()+1,d:t.getUTCDate(),w:t.getUTCDay()||7,min:t.getUTCHours()*60+t.getUTCMinutes()}};
+const mins=s=>{const[h,m]=s.split(':');return h*60+ +m};
+let me,uid;
+
+onAuthStateChanged(auth,async u=>{
+  if(!u)return login();
+  uid=u.uid;const s=await getDoc(doc(db,'teachers',uid));
+  if(!s.exists())return v.innerHTML='No teacher profile yet. Ask the admin. Your ID: '+uid;
+  me=s.data();score();
+});
+function login(){
+  v.innerHTML='<input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button class="go" id="in">Log in</button><button id="fg">Forgot password</button><p id="msg"></p>';
+  $('in').onclick=()=>signIn(auth,$('em').value,$('pw').value).catch(()=>$('msg').textContent='Wrong email or password, or no connection.');
+  $('fg').onclick=()=>reset(auth,$('em').value).then(()=>$('msg').textContent='Check your email.').catch(()=>$('msg').textContent='Type your email first.');
+}
+function nav(){
+  const bar=document.createElement('div');bar.className='o';
+  const items=[['Score',score],...(me.role==='admin'?[['Results',results],['Setup',setup]]:[]),['Log out',()=>signOut(auth)]];
+  for(const[n,f]of items){const b=document.createElement('button');b.textContent=n;b.onclick=f;bar.append(b)}
+  v.prepend(bar);
+}
+async function score(){
+  const t=now();
+  const slot=(await all(query(collection(db,'schedule'),where('teacher','==',uid)))).find(s=>s.day===t.w&&t.min>=s.start&&t.min<=s.end+10);
+  if(!slot){v.innerHTML='<p>No class to score right now.</p><button id="r">Check again</button>';$('r').onclick=score;return nav()}
+  const ref=doc(db,'scores',`${t.y}-${t.m}-${t.d}_${slot.id}`),pick=[];
+  v.innerHTML=`<h2>${esc(slot.section)}</h2><button id="ag">All good (fill with 4s)</button><p>1 = very dirty, 5 = spotless</p>`+AREAS.map((a,i)=>`<p>${a}</p><div class="o">${[1,2,3,4,5,...(i>4?[0]:[])].map(n=>`<button data-i="${i}" data-n="${n}">${n||'N/A'}</button>`).join('')}</div>`).join('')+'<button class="go" id="send">Submit score</button><p id="msg"></p>';
+  const paint=()=>v.querySelectorAll('[data-i]').forEach(b=>b.setAttribute('aria-pressed',pick[b.dataset.i]===+b.dataset.n));
+  v.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{pick[b.dataset.i]=+b.dataset.n;paint()});
+  $('ag').onclick=()=>{AREAS.forEach((_,i)=>{if(pick[i]!==0)pick[i]=4});paint()};
+  $('send').onclick=async()=>{
+    if(AREAS.some((_,i)=>pick[i]===undefined))return $('msg').textContent='Rate every area first.';
+    try{await setDoc(ref,{slot:slot.id,section:slot.section,teacher:uid,v:pick,counted:me.advisory!==slot.section,at:serverTimestamp()});$('msg').textContent='Score submitted.';$('send').disabled=true}
+    catch(e){$('msg').textContent='Not saved. It may already be scored, or time is up.'}
+  };
+  nav();
+}
+async function results(){
+  const t=now(),monday=new Date(Date.UTC(t.y,t.m-1,t.d-t.w+1)-288e5);
+  const [scores,sched,teachers]=await Promise.all([all(query(collection(db,'scores'),where('at','>=',Timestamp.fromDate(monday)))),all(collection(db,'schedule')),all(collection(db,'teachers'))]);
+  const adv=Object.fromEntries(teachers.map(x=>[x.id,x.advisory]));
+  const rows=[...new Set(sched.map(s=>s.section))].map(name=>{
+    const got=scores.filter(s=>s.section===name&&s.counted);
+    const due=sched.filter(s=>s.section===name&&adv[s.teacher]!==name&&(s.day<t.w||(s.day===t.w&&s.end+10<t.min))).length;
+    const pcts=got.map(s=>{const x=s.v.filter(n=>n);return x.reduce((a,b)=>a+b,0)/x.length*20});
+    return{name,n:got.length,due,p:pcts.length?pcts.reduce((a,b)=>a+b,0)/pcts.length:0,ok:got.length>0&&got.length>=.7*due};
+  }).sort((a,b)=>b.ok-a.ok||b.p-a.p);
+  v.innerHTML='<h2>This week</h2>'+rows.map(r=>`<p><b>${esc(r.name)}: ${Math.round(r.p)}%</b><br>${r.n} scores, ${r.due} periods finished${r.ok?'':' (not enough scores yet)'}</p>`).join('');
+  nav();
+}
+async function setup(){
+  const teachers=await all(collection(db,'teachers'));
+  const opts=sections.map(x=>`<option>${esc(x)}</option>`).join('');
+  v.innerHTML=`<h2>Add teacher</h2><input id="id" placeholder="User ID from Firebase"><input id="nm" placeholder="Name"><select id="av"><option value="">No advisory section</option>${opts}</select><button id="at">Save teacher</button>
+  <h2>Add class period</h2><select id="te">${teachers.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select><select id="se"><option value="">Choose section</option>${opts}</select><select id="dy">${DAYS.map((d,i)=>`<option value="${i+1}">${d}</option>`).join('')}</select><label>Start<input id="st" type="time"></label><label>End<input id="en" type="time"></label><button id="ap">Save period</button><p id="msg"></p>`;
+  const done=p=>p.then(()=>$('msg').textContent='Saved.').catch(()=>$('msg').textContent='Not saved. Check the entries.');
+  $('at').onclick=()=>done((async()=>{const ref=doc(db,'teachers',$('id').value.trim()),old=await getDoc(ref);await setDoc(ref,{name:$('nm').value,advisory:$('av').value.trim(),role:old.data()?.role||'teacher'})})());
+  $('ap').onclick=()=>{if(!$('se').value||!$('st').value||!$('en').value)return $('msg').textContent='Fill in everything.';done(addDoc(collection(db,'schedule'),{teacher:$('te').value,section:$('se').value.trim(),day:+$('dy').value,start:mins($('st').value),end:mins($('en').value)}))};
+  nav();
+}
+</script>

@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{db}/documents {
+  function me(){ return get(/databases/$(db)/documents/teachers/$(request.auth.uid)).data; }
+  function admin(){ return request.auth != null && me().role == 'admin'; }
+  match /teachers/{id} {
+   allow read: if request.auth != null && (request.auth.uid == id || admin());
+   allow write: if admin();
+  }
+  match /schedule/{id} {
+   allow read: if request.auth != null && (resource.data.teacher == request.auth.uid || admin());
+   allow write: if admin();
+  }
+  match /scores/{id} {
+   allow read: if admin();
+   // create only, so a submitted score cannot be changed
+   allow create: if request.auth != null && valid(id, request.resource.data);
+  }
+  function rating(n){ return n in [1,2,3,4,5]; }
+  function valid(id, s){
+   let p = get(/databases/$(db)/documents/schedule/$(s.slot)).data;
+   let t = request.time + duration.value(8, 'h');
+   let m = t.hours() * 60 + t.minutes();
+   return id == string(t.year()) + '-' + string(t.month()) + '-' + string(t.day()) + '_' + s.slot
+    && p.teacher == request.auth.uid && s.teacher == request.auth.uid && s.section == p.section
+    && t.dayOfWeek() == p.day && m >= p.start && m <= p.end + 10
+    && s.at == request.time && s.counted == (me().advisory != p.section)
+    && s.v.size() == 7 && rating(s.v[0]) && rating(s.v[1]) && rating(s.v[2]) && rating(s.v[3]) && rating(s.v[4])
+    && s.v[5] in [0,1,2,3,4,5] && s.v[6] in [0,1,2,3,4,5];
+  }
+ }
+}
