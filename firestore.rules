@@ -1,32 +1,60 @@
 rules_version = '2';
 service cloud.firestore {
- match /databases/{db}/documents {
-  function me(){ return get(/databases/$(db)/documents/teachers/$(request.auth.uid)).data; }
-  function admin(){ return request.auth != null && me().role == 'admin'; }
-  match /teachers/{id} {
-   allow read: if request.auth != null && (request.auth.uid == id || admin());
-   allow write: if admin();
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() {
+      return get(/databases/$(db)/documents/teachers/$(request.auth.uid)).data;
+    }
+    function staff() {
+      return signedIn() && me().role in ['teacher', 'admin'];
+    }
+    function admin() { return signedIn() && me().role == 'admin'; }
+    match /teachers/{id} {
+      allow read: if signedIn() && (request.auth.uid == id || admin());
+      allow write: if admin();
+    }
+    match /scheduleRequests/{id} {
+      allow read: if staff() && (request.auth.uid == id || admin());
+      allow create, update: if admin() || (staff() && request.auth.uid == id
+        && request.resource.data.keys().hasAll(['teacher','slots','status','submittedAt'])
+        && request.resource.data.keys().hasOnly(['teacher','slots','status','submittedAt'])
+        && request.resource.data.teacher == id
+        && request.resource.data.status == 'pending'
+        && request.resource.data.slots is list
+        && request.resource.data.slots.size() <= 50
+        && request.resource.data.submittedAt == request.time);
+      allow delete: if admin();
+    }
+    match /schedule/{id} {
+      allow read: if staff() && (resource.data.teacher == request.auth.uid || admin());
+      // Only trusted administrators can activate scoring schedules.
+      allow write: if admin();
+    }
+    match /scores/{id} {
+      allow read: if admin();
+      allow create: if staff() && valid(id, request.resource.data);
+      // No update or delete from client, including administrators.
+    }
+    function rating(n) { return n is int && n in [1,2,3,4,5]; }
+    function optionalRating(n) { return n is int && n in [0,1,2,3,4,5]; }
+    function valid(id, s) {
+      let p = get(/databases/$(db)/documents/schedule/$(s.slot)).data;
+      let t = request.time + duration.value(8, 'h');
+      let m = t.hours() * 60 + t.minutes();
+      return s.keys().hasAll(['slot','section','teacher','v','counted','at'])
+        && s.keys().hasOnly(['slot','section','teacher','v','counted','at'])
+        && s.slot is string && s.section is string && s.teacher is string
+        && id == string(t.year()) + '-' + string(t.month()) + '-' + string(t.day()) + '_' + s.slot
+        && p.teacher == request.auth.uid && s.teacher == request.auth.uid && s.section == p.section
+        && p.day is int && p.day >= 1 && p.day <= 5
+        && p.start is int && p.end is int && p.start >= 0 && p.end > p.start && p.end <= 1439
+        && (!('activeFrom' in p) || request.time >= p.activeFrom)
+        && (!('activeUntil' in p) || request.time < p.activeUntil)
+        && t.dayOfWeek() == p.day && m >= p.start && m <= p.end + 10
+        && s.at == request.time && s.counted is bool && s.counted == (me().advisory != p.section)
+        && s.v is list && s.v.size() == 7 && rating(s.v[0]) && rating(s.v[1])
+        && rating(s.v[2]) && rating(s.v[3]) && rating(s.v[4])
+        && optionalRating(s.v[5]) && optionalRating(s.v[6]);
+    }
   }
-  match /schedule/{id} {
-   allow read: if request.auth != null && (resource.data.teacher == request.auth.uid || admin());
-   allow write: if admin();
-  }
-  match /scores/{id} {
-   allow read: if admin();
-   // create only, so a submitted score cannot be changed
-   allow create: if request.auth != null && valid(id, request.resource.data);
-  }
-  function rating(n){ return n in [1,2,3,4,5]; }
-  function valid(id, s){
-   let p = get(/databases/$(db)/documents/schedule/$(s.slot)).data;
-   let t = request.time + duration.value(8, 'h');
-   let m = t.hours() * 60 + t.minutes();
-   return id == string(t.year()) + '-' + string(t.month()) + '-' + string(t.day()) + '_' + s.slot
-    && p.teacher == request.auth.uid && s.teacher == request.auth.uid && s.section == p.section
-    && t.dayOfWeek() == p.day && m >= p.start && m <= p.end + 10
-    && s.at == request.time && s.counted == (me().advisory != p.section)
-    && s.v.size() == 7 && rating(s.v[0]) && rating(s.v[1]) && rating(s.v[2]) && rating(s.v[3]) && rating(s.v[4])
-    && s.v[5] in [0,1,2,3,4,5] && s.v[6] in [0,1,2,3,4,5];
-  }
- }
 }
