@@ -1,18 +1,21 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cleanest Classroom</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
 <style>
-:root{color-scheme:light dark;--m:#0b6e69}body{font:16px system-ui;max-width:520px;margin:auto;padding:16px}
+:root{color-scheme:light dark;--m:#0b6e69}body{font:16px system-ui;max-width:940px;margin:auto;padding:16px}
 input,select,button{font:inherit;width:100%;box-sizing:border-box;min-height:46px;margin:4px 0;padding:8px}
 .o{display:flex;gap:6px}button[aria-pressed=true],.go{background:var(--m);color:#fff;border:0;border-radius:8px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}nav button{width:auto;flex:1;min-width:95px}
+.panel{border:1px solid #8885;border-radius:12px;padding:14px;margin:12px 0}.gridwrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:580px}th,td{border:1px solid #8885;padding:4px;text-align:center}td button{margin:0;min-height:48px;border:1px solid #8885;border-radius:6px;background:transparent;color:inherit}td button[aria-pressed=true]{background:var(--m);color:white}.muted{opacity:.8}.compact{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.compact>*{flex:1;min-width:130px}.status{min-height:1.4em}.go:disabled{opacity:.55}h2{margin-top:8px}label{display:block}.requests{display:grid;gap:8px}button{cursor:pointer}button:disabled{cursor:default}
 </style><h1>Cleanest Classroom</h1><main id="v">Loading…</main>
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import{getAuth,signInWithEmailAndPassword as signIn,sendPasswordResetEmail as reset,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import{getFirestore,doc,getDoc,getDocs,setDoc,addDoc,collection,query,where,serverTimestamp,Timestamp}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import{getFirestore,doc,getDoc,getDocs,setDoc,collection,query,where,serverTimestamp,Timestamp,runTransaction}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import{config}from"./config.js";
 import{sections}from"./sections.js";
+import{DAYS,MAX_SLOTS,timeLabel,slotKey,validateSlots,activeAt,mondayStart,nextMonday,gridRows,toggleSlot}from"./schedule-model.js";
 const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app),v=document.getElementById('v');
-const AREAS=['Front and board','Back','Sides','Floor and chairs','Trash bins','CR (comfort room)','Adjacent area'],DAYS=['Mon','Tue','Wed','Thu','Fri'];
+const AREAS=['Front and board','Back','Sides','Floor and chairs','Trash bins','CR (comfort room)','Adjacent area'];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const $=id=>document.getElementById(id);
 const all=async q=>(await getDocs(q)).docs.map(d=>({id:d.id,...d.data()}));
@@ -20,12 +23,19 @@ const all=async q=>(await getDocs(q)).docs.map(d=>({id:d.id,...d.data()}));
 const now=()=>{const t=new Date(Date.now()+288e5);return{y:t.getUTCFullYear(),m:t.getUTCMonth()+1,d:t.getUTCDate(),w:t.getUTCDay()||7,min:t.getUTCHours()*60+t.getUTCMinutes()}};
 const mins=s=>{const[h,m]=s.split(':');return h*60+ +m};
 let me,uid;
+const safe=fn=>async()=>{try{await fn()}catch(e){console.error(e);v.innerHTML='<p role="alert">Unable to load this page. Check your connection and permissions.</p>';if(me)nav();else login()}};
+const ownSchedule=id=>all(query(collection(db,'schedule'),where('teacher','==',id)));
+const dateLabel=ms=>new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium'}).format(ms);
+
 
 onAuthStateChanged(auth,async u=>{
-  if(!u)return login();
-  uid=u.uid;const s=await getDoc(doc(db,'teachers',uid));
-  if(!s.exists())return v.innerHTML='No teacher profile yet. Ask the admin. Your ID: '+uid;
-  me=s.data();score();
+  if(!u){me=null;uid=null;return login()}
+  uid=u.uid;
+  try{
+    const s=await getDoc(doc(db,'teachers',uid));
+    if(!s.exists()){v.innerHTML='<p>No teacher profile yet. Ask the admin. Your ID: '+esc(uid)+'</p><button id="logoutMissing">Log out</button>';$('logoutMissing').onclick=()=>signOut(auth);return}
+    me=s.data();safe(score)();
+  }catch(e){v.innerHTML='<p role="alert">Could not load your profile. Check connection and permissions.</p><button id="logoutMissing">Log out</button>';$('logoutMissing').onclick=()=>signOut(auth)}
 });
 function login(){
   v.innerHTML='<input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button class="go" id="in">Log in</button><button id="fg">Forgot password</button><p id="msg"></p>';
@@ -33,15 +43,21 @@ function login(){
   $('fg').onclick=()=>reset(auth,$('em').value).then(()=>$('msg').textContent='Check your email.').catch(()=>$('msg').textContent='Type your email first.');
 }
 function nav(){
-  const bar=document.createElement('div');bar.className='o';
-  const items=[['Score',score],...(me.role==='admin'?[['Results',results],['Setup',setup]]:[]),['Log out',()=>signOut(auth)]];
-  for(const[n,f]of items){const b=document.createElement('button');b.textContent=n;b.onclick=f;bar.append(b)}
+  const bar=document.createElement('nav');bar.setAttribute('aria-label','Main navigation');
+  const items=[['Score',score],['My Schedule',()=>editSchedule(uid)],...(me.role==='admin'?[['Results',results],['Schedules',monitor],['Setup',setup]]:[]),['Log out',()=>signOut(auth)]];
+  for(const[n,f]of items){const b=document.createElement('button');b.textContent=n;b.onclick=safe(f);bar.append(b)}
   v.prepend(bar);
 }
 async function score(){
   const t=now();
-  const slot=(await all(query(collection(db,'schedule'),where('teacher','==',uid)))).find(s=>s.day===t.w&&t.min>=s.start&&t.min<=s.end+10);
-  if(!slot){v.innerHTML='<p>No class to score right now.</p><button id="r">Check again</button>';$('r').onclick=score;return nav()}
+  const eligible=(await ownSchedule(uid)).filter(s=>activeAt(s,Date.now())&&s.day===t.w&&t.min>=s.start&&t.min<=Math.min(s.end+10,1439));
+  // When the grace period overlaps the next class, let the teacher choose.
+  if(eligible.length>1){v.innerHTML='<h2>Choose class to score</h2>'+eligible.map((s,i)=>'<button data-slot="'+i+'">'+esc(s.section)+' · '+timeLabel(s.start)+'–'+timeLabel(s.end)+'</button>').join('');v.querySelectorAll('[data-slot]').forEach(b=>b.onclick=safe(()=>scoreSlot(eligible[+b.dataset.slot],t)));return nav()}
+  const slot=eligible[0];
+  if(!slot){v.innerHTML='<p>No class to score right now.</p><button id="r">Check again</button>';$('r').onclick=safe(score);return nav()}
+  return scoreSlot(slot,t);
+}
+async function scoreSlot(slot,t){
   const ref=doc(db,'scores',`${t.y}-${t.m}-${t.d}_${slot.id}`),pick=[];
   v.innerHTML=`<h2>${esc(slot.section)}</h2><button id="ag">All good (fill with 4s)</button><p>1 = very dirty, 5 = spotless</p>`+AREAS.map((a,i)=>`<p>${a}</p><div class="o">${[1,2,3,4,5,...(i>4?[0]:[])].map(n=>`<button data-i="${i}" data-n="${n}">${n||'N/A'}</button>`).join('')}</div>`).join('')+'<button class="go" id="send">Submit score</button><p id="msg"></p>';
   const paint=()=>v.querySelectorAll('[data-i]').forEach(b=>b.setAttribute('aria-pressed',pick[b.dataset.i]===+b.dataset.n));
@@ -49,16 +65,17 @@ async function score(){
   $('ag').onclick=()=>{AREAS.forEach((_,i)=>{if(pick[i]!==0)pick[i]=4});paint()};
   $('send').onclick=async()=>{
     if(AREAS.some((_,i)=>pick[i]===undefined))return $('msg').textContent='Rate every area first.';
-    try{await setDoc(ref,{slot:slot.id,section:slot.section,teacher:uid,v:pick,counted:me.advisory!==slot.section,at:serverTimestamp()});$('msg').textContent='Score submitted.';$('send').disabled=true}
-    catch(e){$('msg').textContent='Not saved. It may already be scored, or time is up.'}
+    const button=$('send'),message=$('msg');button.disabled=true;try{await setDoc(ref,{slot:slot.id,section:slot.section,teacher:uid,v:pick,counted:me.advisory!==slot.section,at:serverTimestamp()});message.textContent='Score submitted.'}
+    catch(e){message.textContent='Not saved. It may already be scored, or time is up.';button.disabled=false}
   };
   nav();
 }
 async function results(){
-  const t=now(),monday=new Date(Date.UTC(t.y,t.m-1,t.d-t.w+1)-288e5);
-  const [scores,sched,teachers]=await Promise.all([all(query(collection(db,'scores'),where('at','>=',Timestamp.fromDate(monday)))),all(collection(db,'schedule')),all(collection(db,'teachers'))]);
+  const t=now(),monday=new Date(mondayStart());
+  const [scores,allSched,teachers]=await Promise.all([all(query(collection(db,'scores'),where('at','>=',Timestamp.fromDate(monday)))),all(collection(db,'schedule')),all(collection(db,'teachers'))]);
+  const sched=allSched.filter(s=>activeAt(s,monday.getTime()));
   const adv=Object.fromEntries(teachers.map(x=>[x.id,x.advisory]));
-  const rows=[...new Set(sched.map(s=>s.section))].map(name=>{
+  const rows=[...new Set([...sched.map(s=>s.section),...scores.map(s=>s.section)])].map(name=>{
     const got=scores.filter(s=>s.section===name&&s.counted);
     const due=sched.filter(s=>s.section===name&&adv[s.teacher]!==name&&(s.day<t.w||(s.day===t.w&&s.end+10<t.min))).length;
     const pcts=got.map(s=>{const x=s.v.filter(n=>n);return x.reduce((a,b)=>a+b,0)/x.length*20});
@@ -68,13 +85,121 @@ async function results(){
   nav();
 }
 async function setup(){
-  const teachers=await all(collection(db,'teachers'));
   const opts=sections.map(x=>`<option>${esc(x)}</option>`).join('');
   v.innerHTML=`<h2>Add teacher</h2><input id="id" placeholder="User ID from Firebase"><input id="nm" placeholder="Name"><select id="av"><option value="">No advisory section</option>${opts}</select><button id="at">Save teacher</button>
-  <h2>Add class period</h2><select id="te">${teachers.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select><select id="se"><option value="">Choose section</option>${opts}</select><select id="dy">${DAYS.map((d,i)=>`<option value="${i+1}">${d}</option>`).join('')}</select><label>Start<input id="st" type="time"></label><label>End<input id="en" type="time"></label><button id="ap">Save period</button><p id="msg"></p>`;
+  <p id="msg" role="status"></p><section class="panel"><h2>Class periods</h2><p>Review teacher requests or edit a teacher’s timetable.</p><button id="manage">Manage schedules</button></section>`;
   const done=p=>p.then(()=>$('msg').textContent='Saved.').catch(()=>$('msg').textContent='Not saved. Check the entries.');
   $('at').onclick=()=>done((async()=>{const ref=doc(db,'teachers',$('id').value.trim()),old=await getDoc(ref);await setDoc(ref,{name:$('nm').value,advisory:$('av').value.trim(),role:old.data()?.role||'teacher'})})());
-  $('ap').onclick=()=>{if(!$('se').value||!$('st').value||!$('en').value)return $('msg').textContent='Fill in everything.';done(addDoc(collection(db,'schedule'),{teacher:$('te').value,section:$('se').value.trim(),day:+$('dy').value,start:mins($('st').value),end:mins($('en').value)}))};
+  $('manage').onclick=safe(monitor);
   nav();
+}
+// Teacher-owned proposal; only administrators alter authoritative scoring schedules.
+async function editSchedule(target){
+  const [existing,snap]=await Promise.all([ownSchedule(target),getDoc(doc(db,'scheduleRequests',target))]);
+  const draft=snap.exists()?snap.data():null;
+  const upcoming=existing.filter(s=>activeAt(s,nextMonday()));
+  let slots=[],draftWarning='';
+  try{slots=(draft?.status==='pending'?draft.slots:upcoming).map(({day,start,end,section})=>({day,start,end,section}));if(draft?.status==='pending')slots=validateSlots(slots,sections)}
+  catch(e){draftWarning='The saved draft is invalid. Rebuild it below and submit again.';slots=[]}
+  let extra=[],selected=sections[0]||'',dirty=false;
+  const person=target===uid?me.name:(await getDoc(doc(db,'teachers',target))).data()?.name||target;
+  v.innerHTML=`<h2>${target===uid?'My Schedule':esc(person)+' — schedule'}</h2>
+    <p>Choose a section, then click its day and time. Click the same cell again to remove it.</p>
+    <p class="muted">Your approved schedule stays unchanged until an administrator approves a new one for the next Monday. Times are Philippine time (24-hour).</p>
+    <p id="draftState">${draft?.status==='pending'?'Pending admin approval':draft?.status==='approved'?'Last request approved for '+dateLabel(draft.effectiveFrom.toMillis()):'No pending request'}</p>
+    <label>Section<select id="sectionPick">${sections.map(x=>`<option>${esc(x)}</option>`).join('')}</select></label>
+    <div class="gridwrap"><table id="weekGrid"></table></div>
+    <details class="panel"><summary>Add a different time row</summary><div class="compact"><label>Start<input id="customStart" type="time"></label><label>End<input id="customEnd" type="time"></label><button id="addRow">Add row</button></div></details>
+    <p id="slotCount"></p><button id="clearGrid">Clear draft</button><button class="go" id="saveGrid">Submit schedule for approval</button><p id="scheduleMsg" role="status" class="status"></p>
+    <section class="panel"><h3>Current approved schedule</h3><div id="currentSchedule"></div></section>`;
+  const msg=x=>{$('scheduleMsg').textContent=x};
+  const render=()=>{
+    const rows=gridRows(slots,extra);
+    $('weekGrid').innerHTML='<thead><tr><th scope="col">Time</th>'+DAYS.map(d=>'<th scope="col">'+d+'</th>').join('')+'</tr></thead><tbody>'+rows.map(([start,end])=>'<tr><th scope="row">'+timeLabel(start)+'–'+timeLabel(end)+'</th>'+DAYS.map((d,i)=>{
+      const found=slots.find(s=>slotKey(s)===slotKey({day:i+1,start,end}));
+      return `<td><button data-day="${i+1}" data-start="${start}" data-end="${end}" aria-pressed="${!!found}" aria-label="${d} ${timeLabel(start)}–${timeLabel(end)} ${esc(found?.section||'empty')}">${found?esc(found.section):'+'}</button></td>`;
+    }).join('')+'</tr>').join('')+'</tbody>';
+    $('slotCount').textContent=slots.length+' / '+MAX_SLOTS+' periods'+(dirty?' · unsaved changes':'');
+    $('weekGrid').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+      if(!selected)return msg('Choose a section first.');
+      const proposed=toggleSlot(slots,+b.dataset.day,+b.dataset.start,+b.dataset.end,selected);
+      try{slots=validateSlots(proposed,sections);dirty=true;msg('');render()}catch(e){msg(e.message)}
+    });
+  };
+  $('sectionPick').onchange=e=>{selected=e.target.value};
+  $('addRow').onclick=()=>{
+    if(!$('customStart').value||!$('customEnd').value)return msg('Enter both times.');
+    const a=mins($('customStart').value),b=mins($('customEnd').value);
+    if(a>=b||b>1430)return msg('Choose a valid time ending by 23:50.');
+    extra.push([a,b]);render();msg('Time row added.');
+  };
+  $('clearGrid').onclick=()=>{if(confirm('Clear all draft periods? Your approved schedule will not change.')){slots=[];dirty=true;render()}};
+  $('saveGrid').onclick=async()=>{
+    const button=$('saveGrid');button.disabled=true;
+    try{
+      const clean=validateSlots(slots,sections);
+      if(!clean.length&&!confirm('Submit an empty timetable? If approved, no classes will be scheduled next week.'))return;
+      await setDoc(doc(db,'scheduleRequests',target),{teacher:target,slots:clean,status:'pending',submittedAt:serverTimestamp()});
+      dirty=false;render();$('draftState').textContent='Pending admin approval';msg('Schedule submitted. Current scoring is unchanged.');
+    }catch(e){msg(e.message||'Schedule not saved.')}finally{button.disabled=false}
+  };
+  $('currentSchedule').innerHTML=scheduleList(existing.filter(s=>activeAt(s,Date.now())));
+  render();if(draftWarning)msg(draftWarning);nav();
+}
+function scheduleList(slots){
+  if(!slots.length)return '<p class="muted">No approved periods.</p>';
+  return '<ul>'+slots.slice().sort((a,b)=>a.day-b.day||a.start-b.start).map(s=>'<li>'+esc(DAYS[s.day-1]||'?')+' '+timeLabel(s.start)+'–'+timeLabel(s.end)+' · '+esc(s.section)+'</li>').join('')+'</ul>';
+}
+async function monitor(){
+  const [teachers,requests,schedule]=await Promise.all([all(collection(db,'teachers')),all(collection(db,'scheduleRequests')),all(collection(db,'schedule'))]);
+  const next=nextMonday(),current=Date.now();
+  v.innerHTML='<h2>Teacher schedules</h2><p>Review requests before approval. Approved changes take effect '+dateLabel(next)+'.</p><label>Filter by teacher<select id="filterTeacher"><option value="">All teachers</option>'+teachers.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')+'</select></label><label>Filter by section<select id="filterSection"><option value="">All sections</option>'+sections.map(s=>'<option>'+esc(s)+'</option>').join('')+'</select></label><div id="monitorRows" class="requests"></div><p id="approvalMsg" role="status"></p>';
+  const draw=()=>{
+    const teacher=$('filterTeacher').value,section=$('filterSection').value;
+    const upcomingAll=schedule.filter(s=>activeAt(s,next));
+    const conflicts=proposed=>proposed.filter(s=>upcomingAll.some(a=>a.teacher!==s.teacher&&a.section===s.section&&a.day===s.day&&a.start<s.end&&s.start<a.end));
+    const list=teachers.filter(t=>!teacher||t.id===teacher).map(t=>{
+      const d=requests.find(r=>r.id===t.id),live=schedule.filter(s=>s.teacher===t.id&&activeAt(s,current)),upcoming=schedule.filter(s=>s.teacher===t.id&&activeAt(s,next));
+      let proposed=[],error='';
+      if(d?.status==='pending'){try{proposed=validateSlots(d.slots,sections)}catch(e){error=e.message}}
+      const overlap=conflicts(proposed.map(s=>({...s,teacher:t.id})));
+      if(section&&![...live,...upcoming,...proposed].some(s=>s.section===section))return '';
+      return `<section class="panel"><h3>${esc(t.name||t.id)}</h3><p>${live.length} current periods · ${upcoming.length} next week · ${d?.status==='pending'?'Pending request':d?.status==='approved'?'Request approved':'No request'}</p><details><summary>Current and next week</summary><h4>Current</h4>${scheduleList(live)}<h4>Next week</h4>${scheduleList(upcoming)}</details>
+      ${d?.status==='pending'?'<h4>Proposed timetable</h4>'+(error?'<p role="alert">'+esc(error)+'</p>':scheduleList(proposed)+(overlap.length?'<p role="alert">Warning: '+overlap.length+' proposed period(s) overlap another teacher’s approved classroom schedule. Verify before approving.</p>':''))+'<button class="go" data-approve="'+esc(t.id)+'" '+(error?'disabled':'')+'>Approve for '+dateLabel(next)+'</button>':''}
+      <button data-edit="${esc(t.id)}">Edit / submit timetable</button></section>`;
+    });
+    $('monitorRows').innerHTML=list.join('')||'<p>No matching teachers.</p>';
+    $('monitorRows').querySelectorAll('[data-edit]').forEach(b=>b.onclick=safe(()=>editSchedule(b.dataset.edit)));
+    $('monitorRows').querySelectorAll('[data-approve]').forEach(b=>b.onclick=async()=>{
+      if(!confirm('Approve this full timetable for next Monday? Current week remains unchanged.'))return;
+      b.disabled=true;
+      try{const d=requests.find(r=>r.id===b.dataset.approve);await approveSchedule(d);await monitor();$('approvalMsg').textContent='Approved. The current week is unchanged.'}
+      catch(e){$('approvalMsg').textContent=e.message||'Approval failed. Refresh and retry.';b.disabled=false}
+    });
+  };
+  $('filterTeacher').onchange=draw;$('filterSection').onchange=draw;draw();nav();
+}
+async function approveSchedule(expected){
+  const id=expected.id,ref=doc(db,'scheduleRequests',id),boundary=nextMonday(),at=Timestamp.fromMillis(boundary);
+  const existing=(await ownSchedule(id)).filter(s=>!s.activeUntil||s.activeUntil.toMillis()>boundary);
+  // The request is the transaction's concurrency guard: if a teacher revises it
+  // or another admin approves it, stale approval must fail.
+  await runTransaction(db,async tx=>{
+    const request=await tx.get(ref),p=request.data();
+    if(!p||p.status!=='pending'||p.teacher!==id||!p.submittedAt.isEqual(expected.submittedAt))throw Error('Request changed. Refresh and review again.');
+    const slots=validateSlots(p.slots,sections);
+    const teacher=await tx.get(doc(db,'teachers',id));
+    if(!teacher.exists())throw Error('Teacher profile no longer exists.');
+    const docs=await Promise.all(existing.map(s=>tx.get(doc(db,'schedule',s.id))));
+    if(boundary!==nextMonday())throw Error('Week changed. Refresh before approval.');
+    for(const old of docs){
+      if(!old.exists())continue;
+      const s=old.data();
+      if(s.activeFrom&&s.activeFrom.toMillis()>=boundary)tx.delete(old.ref);
+      else if(!s.activeUntil||s.activeUntil.toMillis()>boundary)tx.update(old.ref,{activeUntil:at});
+    }
+    for(const slot of slots)tx.set(doc(collection(db,'schedule')),{...slot,teacher:id,activeFrom:at});
+    tx.update(ref,{status:'approved',effectiveFrom:at,approvedAt:serverTimestamp(),approvedBy:uid});
+  });
 }
 </script>
