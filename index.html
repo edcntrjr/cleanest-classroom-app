@@ -1,19 +1,20 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cleanest Classroom</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LRNHS Cleanest Classroom</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
 <style>
-:root{color-scheme:light dark;--m:#0b6e69}body{font:16px system-ui;max-width:940px;margin:auto;padding:16px}
+:root{color-scheme:light dark;--m:#0b6e69}body{font:16px system-ui;max-width:1100px;margin:auto;padding:20px;line-height:1.45}h1{font-size:clamp(1.5rem,4vw,2.2rem);letter-spacing:-.04em;margin:0 0 8px}h2{font-size:1.45rem;letter-spacing:-.02em}input,select,textarea,button{border:1px solid #8885;border-radius:8px}textarea{width:100%;min-height:120px;padding:10px;font:inherit;box-sizing:border-box}button{background:transparent;color:inherit}button:hover:not(:disabled){outline:1px solid var(--m)}nav{position:relative}header{border-bottom:1px solid #8885;padding-bottom:10px;margin-bottom:16px}.subhead{font-size:13px;color:var(--m);font-weight:700;letter-spacing:.06em}.notice{border-left:3px solid var(--m);padding:10px 12px;background:#0b6e6910}.toolbar{display:flex;gap:8px;flex-wrap:wrap}.toolbar>*{flex:1;min-width:130px} .list-row{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;border-bottom:1px solid #8884;padding:8px 0}.list-row button{width:auto;min-width:76px}.preview-banner{border:1px solid #ba8c29;border-radius:8px;padding:12px;background:#ba8c2910}@media(max-width:550px){body{padding:12px}nav button{font-size:14px;min-width:90px}.list-row{grid-template-columns:1fr 1fr}.list-row>div{grid-column:1/-1}}
 input,select,button{font:inherit;width:100%;box-sizing:border-box;min-height:46px;margin:4px 0;padding:8px}
 .o{display:flex;gap:6px}button[aria-pressed=true],.go{background:var(--m);color:#fff;border:0;border-radius:8px}
 nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}nav button{width:auto;flex:1;min-width:95px}
 .panel{border:1px solid #8885;border-radius:12px;padding:14px;margin:12px 0}.gridwrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:580px}th,td{border:1px solid #8885;padding:4px;text-align:center}td button{margin:0;min-height:48px;border:1px solid #8885;border-radius:6px;background:transparent;color:inherit}td button[aria-pressed=true]{background:var(--m);color:white}.muted{opacity:.8}.compact{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.compact>*{flex:1;min-width:130px}.status{min-height:1.4em}.go:disabled{opacity:.55}h2{margin-top:8px}label{display:block}.requests{display:grid;gap:8px}button{cursor:pointer}button:disabled{cursor:default}
-</style><h1>Cleanest Classroom</h1><main id="v">Loading…</main>
+</style><header><div class="subhead">LANTING REGION NATIONAL HIGH SCHOOL</div><h1>Cleanest Classroom</h1><div id="accountContext" class="muted"></div></header><main id="v">Loading…</main>
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
-import{getAuth,signInWithEmailAndPassword as signIn,sendPasswordResetEmail as reset,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import{getFirestore,doc,getDoc,getDocs,setDoc,collection,query,where,serverTimestamp,Timestamp,runTransaction}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import{getAuth,signInWithEmailAndPassword as signIn,sendPasswordResetEmail as reset,onAuthStateChanged,signOut,createUserWithEmailAndPassword,sendEmailVerification}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import{getFirestore,doc,getDoc,getDocs,setDoc,collection,query,where,serverTimestamp,Timestamp,runTransaction,writeBatch}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import{config}from"./config.js";
-import{sections}from"./sections.js";
-import{DAYS,MAX_SLOTS,timeLabel,slotKey,validateSlots,activeAt,mondayStart,nextMonday,gridRows,toggleSlot}from"./schedule-model.js";
+import{sections as legacySections}from"./sections.js";
+import{LEGACY,validYear,requestKey,recordYear,sectionKey,normalize,displaySection,validateSection,parseDelimited,parseTime,parseScheduleRows}from"./school-model.js";
+import{DAYS,DEFAULT_ROWS,MAX_SLOTS,timeLabel,slotKey,validateSlots,activeAt,mondayStart,nextMonday,gridRows,toggleSlot}from"./schedule-model.js";
 const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app),v=document.getElementById('v');
 const AREAS=['Front and board','Back','Sides','Floor and chairs','Trash bins','CR (comfort room)','Adjacent area'];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -22,102 +23,153 @@ const all=async q=>(await getDocs(q)).docs.map(d=>({id:d.id,...d.data()}));
 // Philippine time (UTC+8)
 const now=()=>{const t=new Date(Date.now()+288e5);return{y:t.getUTCFullYear(),m:t.getUTCMonth()+1,d:t.getUTCDate(),w:t.getUTCDay()||7,min:t.getUTCHours()*60+t.getUTCMinutes()}};
 const mins=s=>{const[h,m]=s.split(':');return h*60+ +m};
-let me,uid;
+let me,uid,year=LEGACY,master=[],years=[],sections=legacySections.slice(),periodRows=DEFAULT_ROWS.slice();
+const sectionOptions=(selected='',empty=false)=> (empty?'<option value="">No advisory section</option>':'')+sections.map(id=>'<option value="'+esc(id)+'" '+(id===selected?'selected':'')+'>'+esc(sectionName(id))+'</option>').join('');
+const sectionName=id=>master.find(s=>s.id===id)?displaySection(master.find(s=>s.id===id)):id;
+const slotName=s=>s.sectionId?sectionName(s.sectionId):sectionName(s.section);
+const currentAdvisory=(p,y=year)=>y===LEGACY?p.advisory||'':(p.advisories?.[y]??'');
+const scope=s=>recordYear(s)===year;
+const requestData=(id,slots,y=year)=>({teacher:id,slots,status:'pending',submittedAt:serverTimestamp(),...(y===LEGACY?{}:{year:y})});
+async function loadContext(){
+  const [setting,sectionsData,yearsData,periods]=await Promise.all([getDoc(doc(db,'schoolSettings','main')),all(collection(db,'sections')),all(collection(db,'schoolYears')),getDoc(doc(db,'schoolSettings','periods'))]);
+  periodRows=periods.exists()?periods.data().rows.map(r=>[r.start,r.end]):DEFAULT_ROWS.slice();
+  year=setting.exists()?setting.data().activeYear:LEGACY;master=sectionsData;years=yearsData.sort((a,b)=>b.id.localeCompare(a.id));
+  sections=year===LEGACY?legacySections.slice():master.filter(s=>!s.archived).sort((a,b)=>displaySection(a).localeCompare(displaySection(b))).map(s=>s.id);
+  $('accountContext').textContent=(me?me.name+' · '+me.role+' · ':'')+(year===LEGACY?'Legacy setup':'SY '+year);
+}
+async function assertYear(expected){
+ const snap=await getDoc(doc(db,'schoolSettings','main'));
+ if((snap.exists()?snap.data().activeYear:LEGACY)!==expected)throw Error('School year changed. Reload this page.');
+}
+
 const safe=fn=>async()=>{try{await fn()}catch(e){console.error(e);v.innerHTML='<p role="alert">Unable to load this page. Check your connection and permissions.</p>';if(me)nav();else login()}};
 const ownSchedule=id=>all(query(collection(db,'schedule'),where('teacher','==',id)));
 const dateLabel=ms=>new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium'}).format(ms);
 
 
 onAuthStateChanged(auth,async u=>{
-  if(!u){me=null;uid=null;return login()}
-  uid=u.uid;
+  if(!u){me=null;uid=null;$('accountContext').textContent='';return login()}
+  uid=u.uid;me=null;
   try{
     const s=await getDoc(doc(db,'teachers',uid));
-    if(!s.exists()){v.innerHTML='<p>No teacher profile yet. Ask the admin. Your ID: '+esc(uid)+'</p><button id="logoutMissing">Log out</button>';$('logoutMissing').onclick=()=>signOut(auth);return}
-    me=s.data();safe(score)();
+    if(!s.exists()){await loadContext();return registration(u)}
+    me=s.data();await loadContext();safe(me.role==='pending'?pendingHome:score)();
   }catch(e){v.innerHTML='<p role="alert">Could not load your profile. Check connection and permissions.</p><button id="logoutMissing">Log out</button>';$('logoutMissing').onclick=()=>signOut(auth)}
 });
 function login(){
-  v.innerHTML='<input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button class="go" id="in">Log in</button><button id="fg">Forgot password</button><p id="msg"></p>';
+  v.innerHTML='<input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button class="go" id="in">Log in</button><button id="fg">Forgot password</button><button id="createAccount">Create teacher account</button><p id="msg"></p>';
   $('in').onclick=()=>signIn(auth,$('em').value,$('pw').value).catch(()=>$('msg').textContent='Wrong email or password, or no connection.');
+  $('createAccount').onclick=signup;
   $('fg').onclick=()=>reset(auth,$('em').value).then(()=>$('msg').textContent='Check your email.').catch(()=>$('msg').textContent='Type your email first.');
+}
+function signup(){
+  v.innerHTML='<h2>Create teacher account</h2><p>Use your own email address. Verify it before submitting your profile and timetable.</p><label>Email<input id="em" type="email" autocomplete="email"></label><label>Password<input id="pw" type="password" autocomplete="new-password"></label><button class="go" id="create">Create account</button><button id="back">Back to login</button><p id="msg" role="status"></p>';
+  $('back').onclick=login;
+  $('create').onclick=async()=>{const b=$('create'),m=$('msg');b.disabled=true;try{if($('pw').value.length<8)throw Error('Use at least eight characters.');await createUserWithEmailAndPassword(auth,$('em').value.trim(),$('pw').value)}catch(e){m.textContent=e.message;b.disabled=false}};
+}
+function registration(user){
+ if(!user.emailVerified){
+  v.innerHTML='<h2>Verify your email</h2><p>Send the verification link to your email address, open it, then sign out and sign in again.</p><button class="go" id="verify">Send verification email</button><button id="out">Log out</button><p id="msg" role="status"></p>';
+  $('verify').onclick=async()=>{const b=$('verify');b.disabled=true;try{await sendEmailVerification(user);$('msg').textContent='Verification email sent. Check your inbox.'}catch(e){$('msg').textContent='Could not send. Try again later.';b.disabled=false}};$('out').onclick=()=>signOut(auth);return;
+ }
+ v.innerHTML='<h2>Teacher profile</h2><label>Full name<input id="name" maxlength="100"></label><label>Requested advisory section<select id="advisory">'+sectionOptions('',true)+'</select></label><button class="go" id="register">Submit profile</button><button id="out">Log out</button><p id="msg" role="status"></p>';
+ $('out').onclick=()=>signOut(auth);
+ $('register').onclick=async()=>{const b=$('register');b.disabled=true;try{const name=$('name').value.trim();if(!name)throw Error('Enter your full name.');const payload={name,email:user.email,role:'pending',advisory:'',requestedAdvisory:$('advisory').value,createdAt:serverTimestamp()};await setDoc(doc(db,'teachers',user.uid),payload);me=payload;await loadContext();pendingHome()}catch(e){$('msg').textContent=e.message;b.disabled=false}};
+}
+function pendingHome(){
+ v.innerHTML='<h2>Account awaiting approval</h2><p>Your administrator must approve your teacher profile before you can score. You may submit your timetable now.</p><button class="go" id="pendingSchedule">Set my schedule</button><button id="refreshRole">Refresh account status</button>';
+ $('pendingSchedule').onclick=safe(()=>editSchedule(uid));$('refreshRole').onclick=()=>location.reload();nav();
 }
 function nav(){
   const bar=document.createElement('nav');bar.setAttribute('aria-label','Main navigation');
-  const items=[['Score',score],['My Schedule',()=>editSchedule(uid)],...(me.role==='admin'?[['Results',results],['Schedules',monitor],['Setup',setup]]:[]),['Log out',()=>signOut(auth)]];
-  for(const[n,f]of items){const b=document.createElement('button');b.textContent=n;b.onclick=safe(f);bar.append(b)}
+  const items=me.role==='pending'?[['My Schedule',()=>editSchedule(uid)],['Account status',pendingHome]]:[['Score',score],['My Schedule',()=>editSchedule(uid)],...(me.role==='admin'?[['Results',results],['Schedules',monitor],['School setup',setup],['Preview',scoringPreview]]:[])];
+  items.push(['Log out',()=>signOut(auth)]);
+  for(const[n,f]of items){const b=document.createElement('button');b.textContent=n;b.onclick=safe(async()=>{if(n!=='Log out')await loadContext();await f()});bar.append(b)}
   v.prepend(bar);
 }
 async function score(){
   const t=now();
-  const eligible=(await ownSchedule(uid)).filter(s=>activeAt(s,Date.now())&&s.day===t.w&&t.min>=s.start&&t.min<=Math.min(s.end+10,1439));
+  const eligible=(await ownSchedule(uid)).filter(s=>scope(s)&&activeAt(s,Date.now())&&s.day===t.w&&t.min>=s.start&&t.min<=Math.min(s.end+10,1439));
   // When the grace period overlaps the next class, let the teacher choose.
   if(eligible.length>1){v.innerHTML='<h2>Choose class to score</h2>'+eligible.map((s,i)=>'<button data-slot="'+i+'">'+esc(s.section)+' · '+timeLabel(s.start)+'–'+timeLabel(s.end)+'</button>').join('');v.querySelectorAll('[data-slot]').forEach(b=>b.onclick=safe(()=>scoreSlot(eligible[+b.dataset.slot],t)));return nav()}
   const slot=eligible[0];
   if(!slot){v.innerHTML='<p>No class to score right now.</p><button id="r">Check again</button>';$('r').onclick=safe(score);return nav()}
   return scoreSlot(slot,t);
 }
-async function scoreSlot(slot,t){
-  const ref=doc(db,'scores',`${t.y}-${t.m}-${t.d}_${slot.id}`),pick=[];
-  v.innerHTML=`<h2>${esc(slot.section)}</h2><button id="ag">All good (fill with 4s)</button><p>1 = very dirty, 5 = spotless</p>`+AREAS.map((a,i)=>`<p>${a}</p><div class="o">${[1,2,3,4,5,...(i>4?[0]:[])].map(n=>`<button data-i="${i}" data-n="${n}">${n||'N/A'}</button>`).join('')}</div>`).join('')+'<button class="go" id="send">Submit score</button><p id="msg"></p>';
+async function scoreSlot(slot,t,preview=false){
+  const ref=preview?null:doc(db,'scores',`${t.y}-${t.m}-${t.d}_${slot.id}`),pick=[];
+  v.innerHTML=`${preview?'<p class="preview-banner"><b>Admin scoring preview:</b> no score will be saved.</p>':''}<h2>${esc(slot.section)}</h2><button id="ag">All good (fill with 4s)</button><p>1 = very dirty, 5 = spotless</p>`+AREAS.map((a,i)=>`<p>${a}</p><div class="o">${[1,2,3,4,5,...(i>4?[0]:[])].map(n=>`<button data-i="${i}" data-n="${n}">${n||'N/A'}</button>`).join('')}</div>`).join('')+'<button class="go" id="send">Submit score</button><p id="msg"></p>';
   const paint=()=>v.querySelectorAll('[data-i]').forEach(b=>b.setAttribute('aria-pressed',pick[b.dataset.i]===+b.dataset.n));
   v.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{pick[b.dataset.i]=+b.dataset.n;paint()});
   $('ag').onclick=()=>{AREAS.forEach((_,i)=>{if(pick[i]!==0)pick[i]=4});paint()};
   $('send').onclick=async()=>{
     if(AREAS.some((_,i)=>pick[i]===undefined))return $('msg').textContent='Rate every area first.';
-    const button=$('send'),message=$('msg');button.disabled=true;try{await setDoc(ref,{slot:slot.id,section:slot.section,teacher:uid,v:pick,counted:me.advisory!==slot.section,at:serverTimestamp()});message.textContent='Score submitted.'}
+    const button=$('send'),message=$('msg');button.disabled=true;
+    if(preview){const valid=pick.filter(n=>n>0);message.textContent='Preview only: '+(valid.reduce((a,b)=>a+b,0)/valid.length*20).toFixed(1)+'%. Nothing saved.';return}
+    try{await setDoc(ref,{slot:slot.id,section:slot.section,teacher:uid,v:pick,counted:slot.year?slot.counted:me.advisory!==slot.section,at:serverTimestamp(),...(slot.year?{year:slot.year,sectionId:slot.sectionId}:{})});message.textContent='Score submitted.'}
     catch(e){message.textContent='Not saved. It may already be scored, or time is up.';button.disabled=false}
   };
   nav();
 }
-async function results(){
-  const t=now(),monday=new Date(mondayStart());
-  const [scores,allSched,teachers]=await Promise.all([all(query(collection(db,'scores'),where('at','>=',Timestamp.fromDate(monday)))),all(collection(db,'schedule')),all(collection(db,'teachers'))]);
-  const sched=allSched.filter(s=>activeAt(s,monday.getTime()));
-  const adv=Object.fromEntries(teachers.map(x=>[x.id,x.advisory]));
-  const rows=[...new Set([...sched.map(s=>s.section),...scores.map(s=>s.section)])].map(name=>{
-    const got=scores.filter(s=>s.section===name&&s.counted);
-    const due=sched.filter(s=>s.section===name&&adv[s.teacher]!==name&&(s.day<t.w||(s.day===t.w&&s.end+10<t.min))).length;
-    const pcts=got.map(s=>{const x=s.v.filter(n=>n);return x.reduce((a,b)=>a+b,0)/x.length*20});
-    return{name,n:got.length,due,p:pcts.length?pcts.reduce((a,b)=>a+b,0)/pcts.length:0,ok:got.length>0&&got.length>=.7*due};
-  }).sort((a,b)=>b.ok-a.ok||b.p-a.p);
-  v.innerHTML='<h2>This week</h2>'+rows.map(r=>`<p><b>${esc(r.name)}: ${Math.round(r.p)}%</b><br>${r.n} scores, ${r.due} periods finished${r.ok?'':' (not enough scores yet)'}</p>`).join('');
-  nav();
+function scoringPreview(){
+ if(me.role!=='admin')return;
+ v.innerHTML='<h2>Scoring preview</h2><p class="preview-banner">Practice the exact scoring form. No schedule required, and nothing is written to Firestore.</p><label>Section<select id="previewSection">'+sectionOptions()+'</select></label><button class="go" id="openPreview">Open sample scoring form</button>';
+ $('openPreview').onclick=()=>scoreSlot({section:sectionName($('previewSection').value||'Sample classroom')},now(),true);nav();
 }
-async function setup(){
-  const opts=sections.map(x=>`<option>${esc(x)}</option>`).join('');
-  v.innerHTML=`<h2>Add teacher</h2><input id="id" placeholder="User ID from Firebase"><input id="nm" placeholder="Name"><select id="av"><option value="">No advisory section</option>${opts}</select><button id="at">Save teacher</button>
-  <p id="msg" role="status"></p><section class="panel"><h2>Class periods</h2><p>Review teacher requests or edit a teacher’s timetable.</p><button id="manage">Manage schedules</button></section>`;
-  const done=p=>p.then(()=>$('msg').textContent='Saved.').catch(()=>$('msg').textContent='Not saved. Check the entries.');
-  $('at').onclick=()=>done((async()=>{const ref=doc(db,'teachers',$('id').value.trim()),old=await getDoc(ref);await setDoc(ref,{name:$('nm').value,advisory:$('av').value.trim(),role:old.data()?.role||'teacher'})})());
-  $('manage').onclick=safe(monitor);
-  nav();
+async function results(){
+  const currentWeek=mondayStart(),today=new Date(Date.now()+288e5).toISOString().slice(0,10);
+  v.innerHTML='<h2>Classroom results</h2><div class="toolbar"><label>School year<select id="resultYear"><option value="legacy">Legacy records</option>'+years.map(y=>'<option value="'+esc(y.id)+'" '+(y.id===year?'selected':'')+'>'+esc(y.id)+'</option>').join('')+'</select></label><label>Week containing<input id="resultDate" type="date" value="'+today+'" max="'+today+'"></label></div><button id="loadResults">Show results</button><div id="resultRows" role="status"></div>';
+  const draw=async()=>{
+    const target=$('resultYear').value,selected=Date.parse($('resultDate').value+'T00:00:00+08:00'),holder=$('resultRows');
+    if(!Number.isFinite(selected)||selected>Date.now())return holder.textContent='Select a valid historical date.';
+    const start=mondayStart(selected),end=start+7*86400000;
+    const [scores,allSched,teachers]=await Promise.all([all(query(collection(db,'scores'),where('at','>=',Timestamp.fromMillis(start)),where('at','<',Timestamp.fromMillis(end)))),all(collection(db,'schedule')),all(collection(db,'teachers'))]);
+    const gotAll=scores.filter(s=>recordYear(s)===target),sched=allSched.filter(s=>recordYear(s)===target&&activeAt(s,start));
+    const adv=Object.fromEntries(teachers.map(x=>[x.id,x.advisory])),t=now(),past=start<currentWeek;
+    const keys=[...new Set([...sched.map(sectionKey),...gotAll.map(sectionKey)])];
+    const rows=keys.map(key=>{
+      const got=gotAll.filter(s=>sectionKey(s)===key&&s.counted);
+      const due=sched.filter(s=>sectionKey(s)===key&&(s.year?s.counted:adv[s.teacher]!==s.section)&&(past||s.day<t.w||(s.day===t.w&&s.end+10<t.min))).length;
+      const pcts=got.map(s=>{const x=s.v.filter(n=>n);return x.reduce((a,b)=>a+b,0)/x.length*20});
+      const record=[...gotAll,...sched].find(s=>sectionKey(s)===key);
+      const name=target===LEGACY?key:(target===year&&master.find(s=>s.id===key)?displaySection(master.find(s=>s.id===key)):record.section);
+      return{name,n:got.length,due,p:pcts.length?pcts.reduce((a,b)=>a+b,0)/pcts.length:0,ok:got.length>0&&got.length>=.7*due};
+    }).sort((a,b)=>b.ok-a.ok||b.p-a.p);
+    holder.innerHTML='<h3>Week of '+dateLabel(start)+'</h3>'+(rows.length?rows.map(r=>'<section class="panel"><b>'+esc(r.name)+': '+Math.round(r.p)+'%</b><p>'+r.n+' scores · '+r.due+' periods finished'+(r.ok?'':' · not enough scores yet')+'</p></section>').join(''):'<p>No records for this week and school year.</p>');
+  };
+  $('loadResults').onclick=()=>draw().catch(e=>{$('resultRows').textContent=e.message});await draw();nav();
 }
 // Teacher-owned proposal; only administrators alter authoritative scoring schedules.
 async function editSchedule(target){
-  const [existing,snap]=await Promise.all([ownSchedule(target),getDoc(doc(db,'scheduleRequests',target))]);
+  const targetYear=year;
+  const [allExisting,snap]=await Promise.all([me.role==='pending'?Promise.resolve([]):ownSchedule(target),getDoc(doc(db,'scheduleRequests',requestKey(targetYear,target)))]);
+  const existing=allExisting.filter(s=>recordYear(s)===targetYear);
   const draft=snap.exists()?snap.data():null;
   const upcoming=existing.filter(s=>activeAt(s,nextMonday()));
   let slots=[],draftWarning='';
-  try{slots=(draft?.status==='pending'?draft.slots:upcoming).map(({day,start,end,section})=>({day,start,end,section}));if(draft?.status==='pending')slots=validateSlots(slots,sections)}
+  try{slots=(draft?.status==='pending'?draft.slots:upcoming).map(s=>({day:s.day,start:s.start,end:s.end,section:sectionKey(s)}));if(draft?.status==='pending')slots=validateSlots(slots,sections)}
   catch(e){draftWarning='The saved draft is invalid. Rebuild it below and submit again.';slots=[]}
   let extra=[],selected=sections[0]||'',dirty=false;
+  const previousYear=[...new Set(allExisting.map(recordYear))].filter(y=>y!==targetYear).sort((a,b)=>a===LEGACY?1:b===LEGACY?-1:b.localeCompare(a))[0];
+  const prior=allExisting.filter(s=>recordYear(s)===previousYear);
+  const priorDate=Math.max(0,...prior.map(s=>s.activeFrom?.toMillis()||0));
+  const priorSlots=prior.filter(s=>activeAt(s,priorDate)).map(s=>({day:s.day,start:s.start,end:s.end,section:s.sectionId||master.find(m=>displaySection(m)===s.section||m.name===s.section)?.id||s.section}));
   const person=target===uid?me.name:(await getDoc(doc(db,'teachers',target))).data()?.name||target;
   v.innerHTML=`<h2>${target===uid?'My Schedule':esc(person)+' — schedule'}</h2>
     <p>Choose a section, then click its day and time. Click the same cell again to remove it.</p>
     <p class="muted">Your approved schedule stays unchanged until an administrator approves a new one for the next Monday. Times are Philippine time (24-hour).</p>
     <p id="draftState">${draft?.status==='pending'?'Pending admin approval':draft?.status==='approved'?'Last request approved for '+dateLabel(draft.effectiveFrom.toMillis()):'No pending request'}</p>
-    <label>Section<select id="sectionPick">${sections.map(x=>`<option>${esc(x)}</option>`).join('')}</select></label>
+    <label>Section<select id="sectionPick">${sectionOptions()}</select></label>
     <div class="gridwrap"><table id="weekGrid"></table></div>
     <details class="panel"><summary>Add a different time row</summary><div class="compact"><label>Start<input id="customStart" type="time"></label><label>End<input id="customEnd" type="time"></label><button id="addRow">Add row</button></div></details>
-    <p id="slotCount"></p><button id="clearGrid">Clear draft</button><button class="go" id="saveGrid">Submit schedule for approval</button><p id="scheduleMsg" role="status" class="status"></p>
+    <p id="slotCount"></p>${targetYear!==LEGACY&&priorSlots.length?'<button id="copyPrevious">Copy previous timetable</button>':''}<button id="clearGrid">Clear draft</button><button class="go" id="saveGrid">Submit schedule for approval</button><p id="scheduleMsg" role="status" class="status"></p>
     <section class="panel"><h3>Current approved schedule</h3><div id="currentSchedule"></div></section>`;
   const msg=x=>{$('scheduleMsg').textContent=x};
   const render=()=>{
-    const rows=gridRows(slots,extra);
+    const rows=gridRows(slots,extra,periodRows);
     $('weekGrid').innerHTML='<thead><tr><th scope="col">Time</th>'+DAYS.map(d=>'<th scope="col">'+d+'</th>').join('')+'</tr></thead><tbody>'+rows.map(([start,end])=>'<tr><th scope="row">'+timeLabel(start)+'–'+timeLabel(end)+'</th>'+DAYS.map((d,i)=>{
       const found=slots.find(s=>slotKey(s)===slotKey({day:i+1,start,end}));
-      return `<td><button data-day="${i+1}" data-start="${start}" data-end="${end}" aria-pressed="${!!found}" aria-label="${d} ${timeLabel(start)}–${timeLabel(end)} ${esc(found?.section||'empty')}">${found?esc(found.section):'+'}</button></td>`;
+      return `<td><button data-day="${i+1}" data-start="${start}" data-end="${end}" aria-pressed="${!!found}" aria-label="${d} ${timeLabel(start)}–${timeLabel(end)} ${esc(found?sectionName(found.section):'empty')}">${found?esc(sectionName(found.section)):'+'}</button></td>`;
     }).join('')+'</tr>').join('')+'</tbody>';
     $('slotCount').textContent=slots.length+' / '+MAX_SLOTS+' periods'+(dirty?' · unsaved changes':'');
     $('weekGrid').querySelectorAll('button').forEach(b=>b.onclick=()=>{
@@ -133,13 +185,14 @@ async function editSchedule(target){
     if(a>=b||b>1430)return msg('Choose a valid time ending by 23:50.');
     extra.push([a,b]);render();msg('Time row added.');
   };
+  if($('copyPrevious'))$('copyPrevious').onclick=()=>{try{const allowed=priorSlots.filter(s=>sections.includes(s.section));if(!allowed.length)throw Error('No previous periods match active sections.');if(!confirm('Replace draft with '+allowed.length+' previous periods? '+(priorSlots.length-allowed.length)+' unmatched or archived periods will be omitted.'))return;slots=validateSlots(allowed,sections);dirty=true;render();msg('Previous timetable copied into draft. Review before submission.')}catch(e){msg(e.message)}};
   $('clearGrid').onclick=()=>{if(confirm('Clear all draft periods? Your approved schedule will not change.')){slots=[];dirty=true;render()}};
   $('saveGrid').onclick=async()=>{
     const button=$('saveGrid');button.disabled=true;
     try{
       const clean=validateSlots(slots,sections);
       if(!clean.length&&!confirm('Submit an empty timetable? If approved, no classes will be scheduled next week.'))return;
-      await setDoc(doc(db,'scheduleRequests',target),{teacher:target,slots:clean,status:'pending',submittedAt:serverTimestamp()});
+      await assertYear(targetYear);await setDoc(doc(db,'scheduleRequests',requestKey(targetYear,target)),requestData(target,clean,targetYear));
       dirty=false;render();$('draftState').textContent='Pending admin approval';msg('Schedule submitted. Current scoring is unchanged.');
     }catch(e){msg(e.message||'Schedule not saved.')}finally{button.disabled=false}
   };
@@ -148,24 +201,25 @@ async function editSchedule(target){
 }
 function scheduleList(slots){
   if(!slots.length)return '<p class="muted">No approved periods.</p>';
-  return '<ul>'+slots.slice().sort((a,b)=>a.day-b.day||a.start-b.start).map(s=>'<li>'+esc(DAYS[s.day-1]||'?')+' '+timeLabel(s.start)+'–'+timeLabel(s.end)+' · '+esc(s.section)+'</li>').join('')+'</ul>';
+  return '<ul>'+slots.slice().sort((a,b)=>a.day-b.day||a.start-b.start).map(s=>'<li>'+esc(DAYS[s.day-1]||'?')+' '+timeLabel(s.start)+'–'+timeLabel(s.end)+' · '+esc(s.sectionId?s.section:sectionName(s.section))+'</li>').join('')+'</ul>';
 }
 async function monitor(){
-  const [teachers,requests,schedule]=await Promise.all([all(collection(db,'teachers')),all(collection(db,'scheduleRequests')),all(collection(db,'schedule'))]);
+  const [teachers,allRequests,allSchedule]=await Promise.all([all(collection(db,'teachers')),all(collection(db,'scheduleRequests')),all(collection(db,'schedule'))]);
+  const requests=allRequests.filter(scope),schedule=allSchedule.filter(scope);
   const next=nextMonday(),current=Date.now();
-  v.innerHTML='<h2>Teacher schedules</h2><p>Review requests before approval. Approved changes take effect '+dateLabel(next)+'.</p><label>Filter by teacher<select id="filterTeacher"><option value="">All teachers</option>'+teachers.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')+'</select></label><label>Filter by section<select id="filterSection"><option value="">All sections</option>'+sections.map(s=>'<option>'+esc(s)+'</option>').join('')+'</select></label><div id="monitorRows" class="requests"></div><p id="approvalMsg" role="status"></p>';
+  v.innerHTML='<h2>Teacher schedules</h2><p>Review requests before approval. Approved changes take effect '+dateLabel(next)+'.</p><label>Filter by teacher<select id="filterTeacher"><option value="">All teachers</option>'+teachers.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')+'</select></label><label>Filter by section<select id="filterSection"><option value="">All sections</option>'+sectionOptions()+'</select></label><div id="monitorRows" class="requests"></div><p id="approvalMsg" role="status"></p>';
   const draw=()=>{
     const teacher=$('filterTeacher').value,section=$('filterSection').value;
     const upcomingAll=schedule.filter(s=>activeAt(s,next));
-    const conflicts=proposed=>proposed.filter(s=>upcomingAll.some(a=>a.teacher!==s.teacher&&a.section===s.section&&a.day===s.day&&a.start<s.end&&s.start<a.end));
+    const conflicts=proposed=>proposed.filter(s=>upcomingAll.some(a=>a.teacher!==s.teacher&&sectionKey(a)===s.section&&a.day===s.day&&a.start<s.end&&s.start<a.end));
     const list=teachers.filter(t=>!teacher||t.id===teacher).map(t=>{
-      const d=requests.find(r=>r.id===t.id),live=schedule.filter(s=>s.teacher===t.id&&activeAt(s,current)),upcoming=schedule.filter(s=>s.teacher===t.id&&activeAt(s,next));
+      const d=requests.find(r=>r.teacher===t.id),live=schedule.filter(s=>s.teacher===t.id&&activeAt(s,current)),upcoming=schedule.filter(s=>s.teacher===t.id&&activeAt(s,next));
       let proposed=[],error='';
       if(d?.status==='pending'){try{proposed=validateSlots(d.slots,sections)}catch(e){error=e.message}}
       const overlap=conflicts(proposed.map(s=>({...s,teacher:t.id})));
-      if(section&&![...live,...upcoming,...proposed].some(s=>s.section===section))return '';
-      return `<section class="panel"><h3>${esc(t.name||t.id)}</h3><p>${live.length} current periods · ${upcoming.length} next week · ${d?.status==='pending'?'Pending request':d?.status==='approved'?'Request approved':'No request'}</p><details><summary>Current and next week</summary><h4>Current</h4>${scheduleList(live)}<h4>Next week</h4>${scheduleList(upcoming)}</details>
-      ${d?.status==='pending'?'<h4>Proposed timetable</h4>'+(error?'<p role="alert">'+esc(error)+'</p>':scheduleList(proposed)+(overlap.length?'<p role="alert">Warning: '+overlap.length+' proposed period(s) overlap another teacher’s approved classroom schedule. Verify before approving.</p>':''))+'<button class="go" data-approve="'+esc(t.id)+'" '+(error?'disabled':'')+'>Approve for '+dateLabel(next)+'</button>':''}
+      if(section&&![...live,...upcoming,...proposed].some(s=>sectionKey(s)===section))return '';
+      return `<section class="panel"><h3>${esc(t.name||t.id)}</h3><p>${t.role==='pending'?'Account pending · ':''}${live.length} current periods · ${upcoming.length} next week · ${d?.status==='pending'?'Pending request':d?.status==='approved'?'Request approved':'No request'}</p><details><summary>Current and next week</summary><h4>Current</h4>${scheduleList(live)}<h4>Next week</h4>${scheduleList(upcoming)}</details>
+      ${d?.status==='pending'?'<h4>Proposed timetable</h4>'+(error?'<p role="alert">'+esc(error)+'</p>':scheduleList(proposed)+(overlap.length?'<p role="alert">Warning: '+overlap.length+' proposed period(s) overlap another teacher’s approved classroom schedule. Verify before approving.</p>':''))+'<button class="go" data-approve="'+esc(t.id)+'" '+(error||t.role==='pending'?'disabled':'')+'>Approve for '+dateLabel(next)+'</button>':''}
       <button data-edit="${esc(t.id)}">Edit / submit timetable</button></section>`;
     });
     $('monitorRows').innerHTML=list.join('')||'<p>No matching teachers.</p>';
@@ -173,15 +227,15 @@ async function monitor(){
     $('monitorRows').querySelectorAll('[data-approve]').forEach(b=>b.onclick=async()=>{
       if(!confirm('Approve this full timetable for next Monday? Current week remains unchanged.'))return;
       b.disabled=true;
-      try{const d=requests.find(r=>r.id===b.dataset.approve);await approveSchedule(d);await monitor();$('approvalMsg').textContent='Approved. The current week is unchanged.'}
+      try{const d=requests.find(r=>r.teacher===b.dataset.approve);await approveSchedule(d);await monitor();$('approvalMsg').textContent='Approved. The current week is unchanged.'}
       catch(e){$('approvalMsg').textContent=e.message||'Approval failed. Refresh and retry.';b.disabled=false}
     });
   };
   $('filterTeacher').onchange=draw;$('filterSection').onchange=draw;draw();nav();
 }
 async function approveSchedule(expected){
-  const id=expected.id,ref=doc(db,'scheduleRequests',id),boundary=nextMonday(),at=Timestamp.fromMillis(boundary);
-  const existing=(await ownSchedule(id)).filter(s=>!s.activeUntil||s.activeUntil.toMillis()>boundary);
+  const id=expected.teacher,targetYear=recordYear(expected),ref=doc(db,'scheduleRequests',expected.id),boundary=nextMonday(),at=Timestamp.fromMillis(boundary);
+  const existing=(await ownSchedule(id)).filter(s=>recordYear(s)===targetYear&&(!s.activeUntil||s.activeUntil.toMillis()>boundary));
   // The request is the transaction's concurrency guard: if a teacher revises it
   // or another admin approves it, stale approval must fail.
   await runTransaction(db,async tx=>{
@@ -189,7 +243,12 @@ async function approveSchedule(expected){
     if(!p||p.status!=='pending'||p.teacher!==id||!p.submittedAt.isEqual(expected.submittedAt))throw Error('Request changed. Refresh and review again.');
     const slots=validateSlots(p.slots,sections);
     const teacher=await tx.get(doc(db,'teachers',id));
-    if(!teacher.exists())throw Error('Teacher profile no longer exists.');
+    if(!teacher.exists()||!['teacher','admin'].includes(teacher.data().role))throw Error('Approve the teacher account first.');
+    if(targetYear!==LEGACY&&!Object.hasOwn(teacher.data().advisories||{},targetYear))throw Error('Set this teacher’s advisory (or No advisory section) in School setup for this school year before approving.');
+    const settings=await tx.get(doc(db,'schoolSettings','main'));
+    if((settings.exists()?settings.data().activeYear:LEGACY)!==targetYear)throw Error('School year changed. Reload.');
+    const records=targetYear===LEGACY?[]:await Promise.all([...new Set(slots.map(s=>s.section))].map(id=>tx.get(doc(db,'sections',id))));
+    if(records.some(r=>!r.exists()||r.data().archived))throw Error('A proposed section is no longer available.');
     const docs=await Promise.all(existing.map(s=>tx.get(doc(db,'schedule',s.id))));
     if(boundary!==nextMonday())throw Error('Week changed. Refresh before approval.');
     for(const old of docs){
@@ -198,8 +257,136 @@ async function approveSchedule(expected){
       if(s.activeFrom&&s.activeFrom.toMillis()>=boundary)tx.delete(old.ref);
       else if(!s.activeUntil||s.activeUntil.toMillis()>boundary)tx.update(old.ref,{activeUntil:at});
     }
-    for(const slot of slots)tx.set(doc(collection(db,'schedule')),{...slot,teacher:id,activeFrom:at});
+    for(const slot of slots){
+      const annual=targetYear!==LEGACY;
+      const label=annual?displaySection(records.find(r=>r.id===slot.section).data()):slot.section;
+      tx.set(doc(collection(db,'schedule')),{...slot,section:label,teacher:id,activeFrom:at,...(annual?{year:targetYear,sectionId:slot.section,counted:currentAdvisory(teacher.data(),targetYear)!==slot.section}:{})});
+    }
     tx.update(ref,{status:'approved',effectiveFrom:at,approvedAt:serverTimestamp(),approvedBy:uid});
   });
 }
+async function importRows(file,text){
+  if(file){
+    if(file.size>5*1024*1024)throw Error('Maximum file size is 5 MB.');
+    if(/\.xlsx$/i.test(file.name)){
+      const XLSX=await import('./vendor/xlsx.js');
+      const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:false});
+      if(!book.SheetNames.length)throw Error('Workbook has no sheets.');
+      return XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1,raw:true,defval:'',blankrows:false});
+    }
+    if(!/\.(csv|tsv|txt)$/i.test(file.name))throw Error('Upload XLSX, CSV or TSV.');
+    return parseDelimited(await file.text());
+  }
+  return parseDelimited(text);
+}
+function downloadCSV(name,rows){
+ const a=document.createElement('a');a.download=name;
+ const csv=rows.map(r=>r.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(',')).join('\r\n');
+ const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function setup(){
+ if(me.role!=='admin')return;
+ v.innerHTML='<h2>School setup</h2><p class="muted">Manage your school without editing code.</p><div class="toolbar"><button id="yearsPage">School years</button><button id="sectionsPage">Sections</button><button id="periodsPage">Class periods</button><button id="teachersPage">Teacher accounts</button><button id="importPage">Import schedules</button></div><div class="panel"><b>Current school year: '+esc(year===LEGACY?'Legacy (not yet configured)':year)+'</b><p>'+master.filter(s=>!s.archived).length+' school sections · '+years.length+' saved school years</p><p>Set up sections first, then create and activate the school year.</p></div>';
+ $('yearsPage').onclick=safe(schoolYears);$('sectionsPage').onclick=safe(sectionAdmin);$('periodsPage').onclick=safe(periodAdmin);$('teachersPage').onclick=safe(teacherAdmin);$('importPage').onclick=safe(scheduleImport);nav();
+}
+async function schoolYears(){
+ if(me.role!=='admin')return;
+ v.innerHTML='<h2>School years</h2><p>Accounts and master sections carry forward. Each year has its own schedule requests, approvals and results.</p><div class="panel"><label>New school year<input id="yearInput" placeholder="2026-2027" maxlength="9"></label><button class="go" id="createYear">Create school year</button></div><div id="yearList">'+years.map(y=>'<div class="list-row"><div><b>'+esc(y.id)+'</b><br><small>'+(y.id===year?'Active':year!==LEGACY&&y.id<year?'Historical':'Not active')+'</small></div><button data-activate="'+esc(y.id)+'" '+(y.id===year||(year!==LEGACY&&y.id<year)?'disabled':'')+'>Activate</button></div>').join('')+'</div><p id="msg" role="status"></p>';
+ $('createYear').onclick=async()=>{const b=$('createYear');b.disabled=true;try{const y=$('yearInput').value.trim();if(!validYear(y))throw Error('Use consecutive years such as 2026-2027.');await runTransaction(db,async tx=>{const ref=doc(db,'schoolYears',y),old=await tx.get(ref);if(old.exists())throw Error('School year already exists.');tx.set(ref,{label:y,createdAt:serverTimestamp()})});await loadContext();await schoolYears();$('msg').textContent='School year created. Activate when ready.'}catch(e){$('msg').textContent=e.message;b.disabled=false}};
+ $('yearList').querySelectorAll('[data-activate]').forEach(b=>b.onclick=async()=>{
+  const target=b.dataset.activate;
+  if(!master.some(s=>!s.archived))return $('msg').textContent='Add at least one school section before activation.';
+  if(!confirm('Activate SY '+target+'? Previous scores and schedules are retained as history. Teachers must submit or copy a timetable for this year; old schedules will no longer authorize scoring.'))return;
+  b.disabled=true;try{await runTransaction(db,async tx=>{const ref=doc(db,'schoolSettings','main'),old=await tx.get(ref),next=await tx.get(doc(db,'schoolYears',target));if(!next.exists()||(old.exists()&&old.data().activeYear>=target))throw Error('Choose a newer school year.');tx.set(ref,{activeYear:target})});await loadContext();await schoolYears();$('msg').textContent='School year activated.'}catch(e){$('msg').textContent=e.message;b.disabled=false}
+ });nav();
+}
+function periodAdmin(){
+ if(me.role!=='admin')return;
+ v.innerHTML='<h2>School class periods</h2><p>Set the default time rows for every teacher. Times are Philippine time. Existing approved schedules will not change.</p><label>One period per line (HH:MM,HH:MM)<textarea id="periodInput"></textarea></label><button id="restorePeriods">Use sample defaults</button><button class="go" id="savePeriods">Save default class periods</button><p id="msg" role="status"></p>';
+ const format=rows=>rows.map(([a,b])=>timeLabel(a)+','+timeLabel(b)).join('\n');
+ $('periodInput').value=format(periodRows);
+ $('restorePeriods').onclick=()=>{$('periodInput').value=format(DEFAULT_ROWS)};
+ $('savePeriods').onclick=async()=>{const b=$('savePeriods');b.disabled=true;try{
+  const rows=parseDelimited($('periodInput').value).map(r=>{if(r.length!==2)throw Error('Enter start and end separated by a comma.');return {start:parseTime(r[0]),end:parseTime(r[1])}}).sort((a,b)=>a.start-b.start);
+  if(!rows.length||rows.length>20||rows.some((r,i)=>r.start<0||r.end>1430||r.end<=r.start||(i>0&&r.start<rows[i-1].end)))throw Error('Use 1–20 valid, non-overlapping periods ending by 23:50.');
+  await setDoc(doc(db,'schoolSettings','periods'),{rows});await loadContext();$('msg').textContent='Class periods saved.';b.disabled=false
+ }catch(e){$('msg').textContent=e.message;b.disabled=false}};nav();
+}
+async function sectionAdmin(){
+ if(me.role!=='admin')return;
+ let editing='',preview=null;
+ v.innerHTML='<h2>Manage sections</h2><p>Sections are shared across school years. Archiving removes a section from new timetable selection; existing records remain.</p>'+(year===LEGACY?'<p class="notice">The original sample sections remain in use until a school year is activated. Set up your real section list here first.</p>':'')+'<section class="panel"><h3 id="sectionFormTitle">Add section</h3><div class="toolbar"><label>Grade<select id="grade">'+[7,8,9,10,11,12].map(x=>'<option>'+x+'</option>').join('')+'</select></label><label>Section name<input id="sectionName" maxlength="80"></label></div><button class="go" id="saveSection">Save section</button><button id="cancelSection" hidden>Cancel edit</button></section><label><input id="showArchived" type="checkbox" style="width:auto;min-height:auto"> Show archived sections</label><div id="sectionList"></div><section class="panel"><h3>Bulk import sections</h3><p>Upload Excel/CSV or paste two columns with headers Grade, Section.</p><input id="sectionFile" type="file" accept=".xlsx,.csv,.tsv,.txt"><textarea id="sectionPaste" placeholder="Grade,Section"></textarea><button id="sectionTemplate">Download CSV template</button><button id="sectionPreview">Validate and preview</button><div id="sectionImportResult"></div><button id="sectionImportSave" class="go" disabled>Save new sections to Firebase</button></section><p id="msg" role="status"></p>';
+ const draw=()=>{$('sectionList').innerHTML=master.filter(s=>!s.archived||$('showArchived').checked).sort((a,b)=>displaySection(a).localeCompare(displaySection(b))).map(s=>'<div class="list-row"><div><b>'+esc(displaySection(s))+'</b>'+(s.archived?' · Archived':'')+'</div><button data-edit-section="'+esc(s.id)+'">Edit</button><button data-archive-section="'+esc(s.id)+'">'+(s.archived?'Restore':'Archive')+'</button></div>').join('')||'<p>No sections yet.</p>';
+ $('sectionList').querySelectorAll('[data-edit-section]').forEach(b=>b.onclick=()=>{const s=master.find(x=>x.id===b.dataset.editSection);editing=s.id;$('grade').value=s.grade;$('sectionName').value=s.name;$('sectionFormTitle').textContent='Edit section';$('cancelSection').hidden=false;$('sectionName').focus()});
+ $('sectionList').querySelectorAll('[data-archive-section]').forEach(b=>b.onclick=async()=>{const s=master.find(x=>x.id===b.dataset.archiveSection);if(!confirm((s.archived?'Restore ':'Archive ')+displaySection(s)+'? Existing approved periods and scores remain unchanged.'))return;try{await setDoc(doc(db,'sections',s.id),{archived:!s.archived},{merge:true});await loadContext();await sectionAdmin();$('msg').textContent='Section updated.'}catch(e){$('msg').textContent=e.message}})};
+ const reset=()=>{editing='';$('sectionName').value='';$('sectionFormTitle').textContent='Add section';$('cancelSection').hidden=true};
+ $('cancelSection').onclick=reset;$('showArchived').onchange=draw;
+ $('saveSection').onclick=async()=>{const b=$('saveSection');b.disabled=true;try{const fresh=await all(collection(db,'sections')),data=validateSection($('sectionName').value,$('grade').value,fresh,editing),old=fresh.find(s=>s.id===editing);await setDoc(editing?doc(db,'sections',editing):doc(collection(db,'sections')),{...data,archived:old?.archived||false});await loadContext();await sectionAdmin();$('msg').textContent='Section saved.'}catch(e){$('msg').textContent=e.message;b.disabled=false}};
+ const invalidate=()=>{preview=null;$('sectionImportSave').disabled=true;$('sectionImportResult').textContent=''};
+ $('sectionFile').onchange=invalidate;$('sectionPaste').oninput=invalidate;
+ $('sectionTemplate').onclick=()=>downloadCSV('sections-template.csv',[['Grade','Section'],['8','Example']]);
+ $('sectionPreview').onclick=async()=>{invalidate();try{const rows=await importRows($('sectionFile').files[0],$('sectionPaste').value);if(rows.length<2||rows.length>201)throw Error('Import 1–200 sections.');const head=rows[0].map(normalize),g=head.indexOf('grade'),n=head.indexOf('section');if(g<0||n<0)throw Error('Use headers Grade, Section.');const fresh=await all(collection(db,'sections')),valid=[];for(const r of rows.slice(1)){const item=validateSection(r[n]??'',r[g]??'',[...fresh,...valid]);valid.push(item)}preview=valid;$('sectionImportResult').innerHTML='<ul>'+valid.map(s=>'<li>'+esc(displaySection(s))+'</li>').join('')+'</ul>';$('sectionImportSave').disabled=false}catch(e){$('sectionImportResult').textContent=e.message}};
+ $('sectionImportSave').onclick=async()=>{if(!preview||!confirm('Add '+preview.length+' new sections?'))return;const b=$('sectionImportSave');b.disabled=true;try{const fresh=await all(collection(db,'sections')),batch=writeBatch(db);for(const s of preview){const clean=validateSection(s.name,s.grade,fresh);fresh.push(clean);batch.set(doc(collection(db,'sections')),{...clean,archived:false})}await batch.commit();await loadContext();await sectionAdmin();$('msg').textContent='Sections imported.'}catch(e){$('sectionImportResult').textContent=e.message;b.disabled=false}};
+ draw();nav();
+}
+async function teacherAdmin(){
+ if(me.role!=='admin')return;
+ const teachers=await all(collection(db,'teachers')),targetYear=year;
+ v.innerHTML='<h2>Teacher accounts</h2><p>Approve self-registered teachers, or create a profile for an account already added in Firebase Authentication. Advisory assignment is specific to the active school year.</p><section class="panel"><h3>Add or edit teacher</h3><label>Firebase UID<input id="teacherId" placeholder="Full User UID"></label><label>Name<input id="teacherName" maxlength="100"></label><label>Email (for schedule imports)<input id="teacherEmail" type="email"></label><label>Advisory<select id="teacherAdvisory">'+sectionOptions('',true)+'</select></label><button class="go" id="saveTeacher">Save teacher profile</button></section><div id="teacherList">'+teachers.map(t=>'<div class="panel"><b>'+esc(t.name||t.id)+'</b> · '+esc(t.role)+'<p>'+esc(t.email||'No email saved')+'<br>Advisory: '+esc(currentAdvisory(t)?sectionName(currentAdvisory(t)):(targetYear!==LEGACY&&!Object.hasOwn(t.advisories||{},targetYear)?'Not configured for this year':'None'))+(t.role==='pending'?'<br>Requested advisory: '+esc(t.requestedAdvisory?sectionName(t.requestedAdvisory):'None'):'')+'</p><button data-teacher-edit="'+esc(t.id)+'">Edit profile</button>'+(t.role==='pending'?'<button class="go" data-teacher-approve="'+esc(t.id)+'">Approve account</button>':'')+'</div>').join('')+'</div><p id="msg" role="status"></p>';
+ function edit(t){$('teacherId').value=t.id;$('teacherName').value=t.name||'';$('teacherEmail').value=t.email||'';$('teacherAdvisory').value=currentAdvisory(t)||((t.role==='pending'&&sections.includes(t.requestedAdvisory))?t.requestedAdvisory:'');$('teacherName').focus()}
+ $('teacherList').querySelectorAll('[data-teacher-edit]').forEach(b=>b.onclick=()=>edit(teachers.find(t=>t.id===b.dataset.teacherEdit)));
+ $('saveTeacher').onclick=async()=>{const b=$('saveTeacher');b.disabled=true;try{
+  await assertYear(targetYear);const id=$('teacherId').value.trim(),name=$('teacherName').value.trim(),email=$('teacherEmail').value.trim(),advisory=$('teacherAdvisory').value;
+  if(!id||id.includes('/')||!name||name.length>100||(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))throw Error('Enter a valid UID, name and optional email.');
+  if(advisory&&!sections.includes(advisory))throw Error('Select a valid section.');
+  await runTransaction(db,async tx=>{const ref=doc(db,'teachers',id),snap=await tx.get(ref),old=snap.exists()?snap.data():{};tx.set(ref,{...old,name,...(email?{email}:{}),role:old.role||'teacher',advisory:targetYear===LEGACY?advisory:old.advisory||'',...(targetYear===LEGACY?{}:{advisories:{...(old.advisories||{}),[targetYear]:advisory}})})});
+  await teacherAdmin();$('msg').textContent='Profile saved. Pending accounts still need approval.';
+ }catch(e){$('msg').textContent=e.message;b.disabled=false}};
+ $('teacherList').querySelectorAll('[data-teacher-approve]').forEach(b=>b.onclick=async()=>{
+  const t=teachers.find(t=>t.id===b.dataset.teacherApprove);if(!confirm('Approve '+t.name+' as a teacher? Verify their identity and advisory assignment first.'))return;
+  b.disabled=true;try{await assertYear(targetYear);await runTransaction(db,async tx=>{const ref=doc(db,'teachers',t.id),snap=await tx.get(ref),old=snap.data();if(old?.role!=='pending')throw Error('Account status changed. Refresh.');const advisory=targetYear===LEGACY?(old.advisory||old.requestedAdvisory||''):(old.advisories?.[targetYear]??old.requestedAdvisory??'');if(advisory&&!sections.includes(advisory))throw Error('Requested advisory is not active. Edit the profile first.');tx.set(ref,{...old,role:'teacher',advisory:targetYear===LEGACY?advisory:old.advisory||'',...(targetYear===LEGACY?{}:{advisories:{...(old.advisories||{}),[targetYear]:advisory}})})});await teacherAdmin();$('msg').textContent='Teacher account approved. Timetable approval is separate.'}catch(e){$('msg').textContent=e.message;b.disabled=false}
+ });nav();
+}
+async function scheduleImport(){
+ if(me.role!=='admin')return;
+ const targetYear=year;let preview=null;
+ v.innerHTML='<h2>Import teaching schedules</h2><p>Use the first worksheet of an Excel file, a CSV, or paste directly from Excel. Teacher matches a registered email or Firebase UID; section matches Grade and name or the section ID. Each teacher in the import receives a complete replacement proposal for this school year. Unlisted teachers are unchanged.</p><p class="notice">Import creates Firebase requests. Approving them activates the new timetable next Monday; current scores remain untouched.</p><input id="scheduleFile" type="file" accept=".xlsx,.csv,.tsv,.txt"><textarea id="schedulePaste" placeholder="Teacher,Section,Day,Start,End"></textarea><button id="scheduleTemplate">Download CSV template</button><button id="importPreview">Validate and preview</button><div id="importResults"></div><div class="toolbar"><button id="importSave" class="go" disabled>Save pending requests</button><button id="importApprove" class="go" disabled>Save &amp; approve schedules</button></div><p id="msg" role="status"></p>';
+ const invalidate=()=>{preview=null;$('importSave').disabled=true;$('importApprove').disabled=true;$('importResults').textContent=''};
+ $('scheduleFile').onchange=invalidate;$('schedulePaste').oninput=invalidate;
+ $('scheduleTemplate').onclick=()=>downloadCSV('teaching-schedule-template.csv',[['Teacher','Section','Day','Start','End'],['teacher@example.com','Grade 8 – Onyx','Monday','07:30','08:30']]);
+ $('importPreview').onclick=async()=>{invalidate();try{
+  const rows=await importRows($('scheduleFile').files[0],$('schedulePaste').value);
+  const teachers=await all(collection(db,'teachers')),records=targetYear===LEGACY?legacySections.map(name=>({id:name,name})):master;
+  const {groups,errors}=parseScheduleRows(rows,teachers,records);
+  if(errors.length){$('importResults').innerHTML='<p role="alert">Import blocked. Correct these errors first.</p><ul>'+errors.slice(0,100).map(e=>'<li>'+esc(e)+'</li>').join('')+'</ul>';return}
+  const requests=await all(collection(db,'scheduleRequests'));const snapshot=new Map(requests.map(r=>[r.id,r]));
+  const importedIds=new Set(groups.map(g=>g.teacher));
+  const approved=(await all(collection(db,'schedule'))).filter(s=>recordYear(s)===targetYear&&activeAt(s,nextMonday())&&!importedIds.has(s.teacher)).map(s=>({...s,section:sectionKey(s)}));
+  const submitted=groups.flatMap(g=>g.slots.map(s=>({...s,teacher:g.teacher})));
+  const conflicts=submitted.filter((s,i)=>[...approved,...submitted.slice(0,i)].some(o=>s.teacher!==o.teacher&&s.section===o.section&&s.day===o.day&&s.start<o.end&&o.start<s.end));
+  preview={groups,teachers,snapshot,conflicts};$('importResults').innerHTML='<h3>'+groups.length+' teacher schedules · '+groups.reduce((n,g)=>n+g.slots.length,0)+' periods</h3>'+groups.map(g=>'<details class="panel"><summary>'+esc(teachers.find(t=>t.id===g.teacher)?.name||g.teacher)+' · '+g.slots.length+' periods'+(snapshot.has(requestKey(targetYear,g.teacher))?' · Replaces existing request':'')+'</summary>'+scheduleList(g.slots)+'</details>').join('')+(conflicts.length?'<p role="alert">Warning: '+conflicts.length+' classroom overlap(s). Save pending requests and resolve them under Schedules before approving.</p>':'');
+  $('importSave').disabled=!groups.length;$('importApprove').disabled=!groups.length||!!conflicts.length;
+ }catch(e){$('importResults').textContent=e.message}};
+ const save=async approve=>{
+  if(!preview||!confirm('Save '+preview.groups.length+' complete timetable requests to Firebase'+(approve?' and approve eligible teacher schedules for next Monday?':'?')))return;
+  $('importSave').disabled=true;$('importApprove').disabled=true;
+  const p=preview;try{
+   await assertYear(targetYear);
+   // Compare each request with its preview snapshot inside one transaction.
+   await runTransaction(db,async tx=>{
+    const refs=p.groups.map(g=>doc(db,'scheduleRequests',requestKey(targetYear,g.teacher)));
+    const old=await Promise.all(refs.map(ref=>tx.get(ref)));
+    const setting=await tx.get(doc(db,'schoolSettings','main'));if((setting.exists()?setting.data().activeYear:LEGACY)!==targetYear)throw Error('School year changed.');
+    for(let i=0;i<old.length;i++){const expected=p.snapshot.get(refs[i].id),actual=old[i].data();if(!!expected!==old[i].exists()||(expected&&(!actual.submittedAt?.isEqual(expected.submittedAt)||actual.status!==expected.status)))throw Error('A teacher request changed since preview. Validate again.')}
+    for(let i=0;i<refs.length;i++)tx.set(refs[i],requestData(p.groups[i].teacher,p.groups[i].slots,targetYear));
+   });
+   let approved=0,failed=[];
+   if(approve){for(const g of p.groups){try{const r=await getDoc(doc(db,'scheduleRequests',requestKey(targetYear,g.teacher)));const info=r.data();if(info.status!=='pending'||JSON.stringify(validateSlots(info.slots,sections))!==JSON.stringify(validateSlots(g.slots,sections)))throw Error('Request changed.');await approveSchedule({id:r.id,...info});approved++}catch(e){failed.push((p.teachers.find(t=>t.id===g.teacher)?.name||g.teacher)+': '+e.message)}}}
+   preview=null;$('msg').textContent='Saved '+p.groups.length+' requests.'+(approve?' Approved '+approved+'; '+failed.length+' left pending. '+failed.join(' | '):' Review them under Schedules.');
+  }catch(e){$('msg').textContent='Import not completed: '+e.message}
+ };
+ $('importSave').onclick=()=>save(false);$('importApprove').onclick=()=>save(true);nav();
+}
+
 </script>
+</html>

@@ -20,8 +20,8 @@ export const mondayStart=(ms=Date.now())=>{
   return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()||7)+1)-28800000;
 };
 export const nextMonday=(ms=Date.now())=>mondayStart(ms)+7*86400000;
-export function gridRows(slots,extra=[]){
-  return [...new Map([...DEFAULT_ROWS,...slots.map(s=>[s.start,s.end]),...extra].map(r=>[r.join('-'),r])).values()].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+export function gridRows(slots,extra=[],defaults=DEFAULT_ROWS){
+  return [...new Map([...defaults,...slots.map(s=>[s.start,s.end]),...extra].map(r=>[r.join('-'),r])).values()].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
 }
 export function toggleSlot(slots,day,start,end,section){
   const key=slotKey({day,start,end}),old=slots.find(s=>slotKey(s)===key);

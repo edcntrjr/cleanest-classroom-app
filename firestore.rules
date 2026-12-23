@@ -2,47 +2,99 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
     function signedIn() { return request.auth != null; }
-    function me() {
-      return get(/databases/$(db)/documents/teachers/$(request.auth.uid)).data;
+    function profilePath() { return /databases/$(db)/documents/teachers/$(request.auth.uid); }
+    function hasProfile() { return signedIn() && exists(profilePath()); }
+    function me() { return get(profilePath()).data; }
+    function registered() { return hasProfile() && me().role in ['pending','teacher','admin']; }
+    function staff() { return hasProfile() && me().role in ['teacher','admin']; }
+    function admin() { return hasProfile() && me().role == 'admin'; }
+    function yearPath() { return /databases/$(db)/documents/schoolSettings/main; }
+    function activeYear() { return exists(yearPath()) ? get(yearPath()).data.activeYear : 'legacy'; }
+    function ownRequestId() {
+      return activeYear() == 'legacy' ? request.auth.uid : activeYear() + '_' + request.auth.uid;
     }
-    function staff() {
-      return signedIn() && me().role in ['teacher', 'admin'];
+    match /schoolSettings/{id} {
+      allow read: if signedIn();
+      allow create, update: if admin() && id == 'main'
+        && request.resource.data.keys().hasOnly(['activeYear'])
+        && request.resource.data.activeYear is string
+        && exists(/databases/$(db)/documents/schoolYears/$(request.resource.data.activeYear));
+      allow create, update: if admin() && id == 'periods'
+        && request.resource.data.keys().hasOnly(['rows'])
+        && request.resource.data.rows is list && request.resource.data.rows.size() > 0
+        && request.resource.data.rows.size() <= 20;
     }
-    function admin() { return signedIn() && me().role == 'admin'; }
+    match /schoolYears/{id} {
+      allow read: if signedIn();
+      allow create: if admin() && id.matches('20[0-9]{2}-20[0-9]{2}')
+        && request.resource.data.keys().hasOnly(['label','createdAt'])
+        && request.resource.data.label == id && request.resource.data.createdAt == request.time;
+    }
+    match /sections/{id} {
+      allow read: if signedIn();
+      allow create, update: if admin()
+        && request.resource.data.keys().hasAll(['name','grade','archived'])
+        && request.resource.data.keys().hasOnly(['name','grade','archived'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.grade in ['7','8','9','10','11','12']
+        && request.resource.data.archived is bool;
+    }
     match /teachers/{id} {
       allow read: if signedIn() && (request.auth.uid == id || admin());
-      allow write: if admin();
+      allow create: if admin() || (signedIn() && request.auth.uid == id
+        && request.auth.token.email_verified == true
+        && request.resource.data.keys().hasAll(['name','email','role','advisory','requestedAdvisory','createdAt'])
+        && request.resource.data.keys().hasOnly(['name','email','role','advisory','requestedAdvisory','createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'pending' && request.resource.data.advisory == ''
+        && request.resource.data.requestedAdvisory is string && request.resource.data.requestedAdvisory.size() <= 150
+        && request.resource.data.createdAt == request.time);
+      allow update, delete: if admin();
     }
     match /scheduleRequests/{id} {
-      allow read: if staff() && (request.auth.uid == id || admin());
-      allow create, update: if admin() || (staff() && request.auth.uid == id
-        && request.resource.data.keys().hasAll(['teacher','slots','status','submittedAt'])
-        && request.resource.data.keys().hasOnly(['teacher','slots','status','submittedAt'])
-        && request.resource.data.teacher == id
+      allow get: if registered() && (id == ownRequestId() || admin());
+      allow list: if admin();
+      allow create, update: if admin() || (registered() && id == ownRequestId()
+        && request.resource.data.teacher == request.auth.uid
         && request.resource.data.status == 'pending'
-        && request.resource.data.slots is list
-        && request.resource.data.slots.size() <= 50
-        && request.resource.data.submittedAt == request.time);
+        && request.resource.data.slots is list && request.resource.data.slots.size() <= 50
+        && request.resource.data.submittedAt == request.time
+        && ((activeYear() == 'legacy'
+          && request.resource.data.keys().hasAll(['teacher','slots','status','submittedAt'])
+          && request.resource.data.keys().hasOnly(['teacher','slots','status','submittedAt']))
+          || (activeYear() != 'legacy' && request.resource.data.year == activeYear()
+          && request.resource.data.keys().hasAll(['teacher','slots','status','submittedAt','year'])
+          && request.resource.data.keys().hasOnly(['teacher','slots','status','submittedAt','year']))));
       allow delete: if admin();
     }
     match /schedule/{id} {
       allow read: if staff() && (resource.data.teacher == request.auth.uid || admin());
-      // Only trusted administrators can activate scoring schedules.
       allow write: if admin();
     }
     match /scores/{id} {
       allow read: if admin();
       allow create: if staff() && valid(id, request.resource.data);
-      // No update or delete from client, including administrators.
     }
     function rating(n) { return n is int && n in [1,2,3,4,5]; }
     function optionalRating(n) { return n is int && n in [0,1,2,3,4,5]; }
+    function validScope(p,s) {
+      return (activeYear() == 'legacy' && !('year' in p)
+        && s.keys().hasOnly(['slot','section','teacher','v','counted','at'])
+        && s.counted == (me().advisory != p.section))
+        || (activeYear() != 'legacy' && p.year == activeYear() && s.year == p.year
+        && s.sectionId == p.sectionId && s.sectionId is string
+        && s.keys().hasAll(['year','sectionId'])
+        && s.keys().hasOnly(['slot','section','teacher','v','counted','at','year','sectionId'])
+        && p.counted is bool && s.counted == p.counted);
+    }
     function valid(id, s) {
       let p = get(/databases/$(db)/documents/schedule/$(s.slot)).data;
       let t = request.time + duration.value(8, 'h');
       let m = t.hours() * 60 + t.minutes();
       return s.keys().hasAll(['slot','section','teacher','v','counted','at'])
-        && s.keys().hasOnly(['slot','section','teacher','v','counted','at'])
         && s.slot is string && s.section is string && s.teacher is string
         && id == string(t.year()) + '-' + string(t.month()) + '-' + string(t.day()) + '_' + s.slot
         && p.teacher == request.auth.uid && s.teacher == request.auth.uid && s.section == p.section
@@ -51,7 +103,7 @@ service cloud.firestore {
         && (!('activeFrom' in p) || request.time >= p.activeFrom)
         && (!('activeUntil' in p) || request.time < p.activeUntil)
         && t.dayOfWeek() == p.day && m >= p.start && m <= p.end + 10
-        && s.at == request.time && s.counted is bool && s.counted == (me().advisory != p.section)
+        && s.at == request.time && s.counted is bool && validScope(p,s)
         && s.v is list && s.v.size() == 7 && rating(s.v[0]) && rating(s.v[1])
         && rating(s.v[2]) && rating(s.v[3]) && rating(s.v[4])
         && optionalRating(s.v[5]) && optionalRating(s.v[6]);
