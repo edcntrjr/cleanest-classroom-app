@@ -1,10 +1,10 @@
 {
   "name": "cleanest-classroom-app",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/schedule.test.mjs tests/ui.test.mjs",
+    "test": "node --test tests/schedule.test.mjs tests/school.test.mjs tests/ui.test.mjs",
     "test:rules": "node --test tests/rules.test.mjs",
     "test:emulator": "firebase emulators:exec --only firestore --project demo-cleanest-classroom \"npm run test:rules\""
   },

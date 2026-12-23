@@ -64,3 +64,66 @@ test('valid scheduled score, immutable and not readable by teacher',{skip:day>5|
  await assertFails(deleteDoc(doc(db(admin),'scores',key('active'))));
  await assertSucceeds(setDoc(doc(a,'scores',key('legacy')),score('legacy')));
 });
+test('self-registration requires verified email, exact pending role and own UID',async()=>{
+ const email='newteacher@example.com',profile={name:'New teacher',email,role:'pending',advisory:'',requestedAdvisory:'',createdAt:serverTimestamp()};
+ const verified=env.authenticatedContext('newteacher',{email,email_verified:true}).firestore();
+ const unverified=env.authenticatedContext('unverified',{email,email_verified:false}).firestore();
+ await assertFails(setDoc(doc(unverified,'teachers','unverified'),profile));
+ await assertFails(setDoc(doc(verified,'teachers','othernew'),profile));
+ await assertFails(setDoc(doc(verified,'teachers','newteacher'),{...profile,role:'admin'}));
+ await assertFails(setDoc(doc(verified,'teachers','newteacher'),{...profile,email:'fake@example.com'}));
+ await assertSucceeds(setDoc(doc(verified,'teachers','newteacher'),profile));
+ await assertFails(updateDoc(doc(verified,'teachers','newteacher'),{role:'teacher'}));
+ await assertSucceeds(setDoc(doc(verified,'scheduleRequests','newteacher'),req('newteacher')));
+ await assertFails(getDoc(doc(verified,'schedule','active')));
+ await assertFails(setDoc(doc(verified,'scores',key('active')),score('active',{teacher:'newteacher'})));
+ await assertSucceeds(updateDoc(doc(db(admin),'teachers','newteacher'),{role:'teacher'}));
+});
+test('only admin creates and edits sections, creates school years and activates one',async()=>{
+ const a=db(teacher),d=db(admin),section={name:'Onyx',grade:'8',archived:false};
+ await assertFails(setDoc(doc(a,'sections','onyx'),section));
+ await assertSucceeds(setDoc(doc(d,'sections','onyx'),section));
+ await assertSucceeds(getDoc(doc(a,'sections','onyx')));
+ await assertFails(updateDoc(doc(a,'sections','onyx'),{name:'Other'}));
+ await assertSucceeds(updateDoc(doc(d,'sections','onyx'),{name:'Onyx Updated'}));
+ await assertSucceeds(updateDoc(doc(d,'sections','onyx'),{archived:true}));
+ await assertFails(deleteDoc(doc(d,'sections','onyx')));
+ const y='2026-2027',record={label:y,createdAt:serverTimestamp()};
+ await assertFails(setDoc(doc(a,'schoolYears',y),record));
+ await assertSucceeds(setDoc(doc(d,'schoolYears',y),record));
+ await assertFails(setDoc(doc(a,'schoolSettings','main'),{activeYear:y}));
+ await assertFails(setDoc(doc(d,'schoolSettings','main'),{activeYear:'2027-2028'}));
+ await assertSucceeds(setDoc(doc(d,'schoolSettings','main'),{activeYear:y}));
+ await assertSucceeds(getDoc(doc(a,'schoolSettings','main')));
+ await assertFails(setDoc(doc(a,'schoolSettings','periods'),{rows:[{start:450,end:510}]}));
+ await assertSucceeds(setDoc(doc(d,'schoolSettings','periods'),{rows:[{start:450,end:510}]}));
+ await assertSucceeds(getDoc(doc(a,'schoolSettings','periods')));
+});
+test('active year request is owner bound; inactive, legacy and forged yearly requests denied',async()=>{
+ const a=db(teacher),r=doc(a,'scheduleRequests','2026-2027_'+teacher),annual={...req(),year:'2026-2027'};
+ await assertSucceeds(setDoc(r,annual));
+ await assertSucceeds(getDoc(r));
+ await assertFails(setDoc(doc(a,'scheduleRequests',teacher),req()));
+ await assertFails(setDoc(doc(a,'scheduleRequests','2027-2028_'+teacher),{...annual,year:'2027-2028'}));
+ await assertFails(setDoc(doc(a,'scheduleRequests','2026-2027_'+other),annual));
+ await assertFails(setDoc(r,{...annual,status:'approved'}));
+ await assertFails(getDoc(doc(db(other),'scheduleRequests','2026-2027_'+teacher)));
+ await assertSucceeds(getDoc(doc(db(admin),'scheduleRequests','2026-2027_'+teacher)));
+});
+test('yearly scoring requires active year, matching section ID and immutable advisory snapshot',{skip:day>5||minute>=1439},async()=>{
+ await env.withSecurityRulesDisabled(async context=>{
+  const d=context.firestore();
+  const annual={...base,year:'2026-2027',section:'Grade 8 – Onyx',sectionId:'onyx',counted:false};
+  await setDoc(doc(d,'schedule','annual'),annual);
+  await setDoc(doc(d,'schedule','past'),{...annual,year:'2025-2026'});
+  await setDoc(doc(d,'schedule','futureyear'),{...annual,year:'2027-2028'});
+ });
+ const a=db(teacher),full={section:'Grade 8 – Onyx',sectionId:'onyx',year:'2026-2027',counted:false};
+ await assertFails(setDoc(doc(a,'scores',key('annual')),score('annual',{...full,sectionId:'fake'})));
+ await assertFails(setDoc(doc(a,'scores',key('annual')),score('annual',{...full,counted:true})));
+ await assertFails(setDoc(doc(a,'scores',key('past')),score('past',{...full,year:'2025-2026'})));
+ await assertFails(setDoc(doc(a,'scores',key('futureyear')),score('futureyear',{...full,year:'2027-2028'})));
+ await assertFails(setDoc(doc(a,'scores',key('admin-created')),score('admin-created')));
+ await assertSucceeds(setDoc(doc(a,'scores',key('annual')),score('annual',full)));
+ await assertFails(updateDoc(doc(a,'scores',key('annual')),{counted:true}));
+});
