@@ -6,17 +6,18 @@ input,select,button{font:inherit;width:100%;box-sizing:border-box;min-height:46p
 .o{display:flex;gap:6px}button[aria-pressed=true],.go{background:var(--m);color:#fff;border:0;border-radius:8px}
 nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}nav button{width:auto;flex:1;min-width:95px}
 .panel{border:1px solid #8885;border-radius:12px;padding:14px;margin:12px 0}.gridwrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:580px}th,td{border:1px solid #8885;padding:4px;text-align:center}td button{margin:0;min-height:48px;border:1px solid #8885;border-radius:6px;background:transparent;color:inherit}td button[aria-pressed=true]{background:var(--m);color:white}.muted{opacity:.8}.compact{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.compact>*{flex:1;min-width:130px}.status{min-height:1.4em}.go:disabled{opacity:.55}h2{margin-top:8px}label{display:block}.requests{display:grid;gap:8px}button{cursor:pointer}button:disabled{cursor:default}
+.rating-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(65px,1fr));gap:6px}.rating-grid button{min-height:54px;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:6px}.rating-grid button small{font-size:11px;line-height:1.15;overflow-wrap:anywhere}.criterion-card{border:1px solid #8884;border-radius:12px;padding:12px;margin:12px 0}.criterion-card h3{font-size:1rem;margin:0 0 8px}.rubric-row{display:grid;grid-template-columns:minmax(140px,2fr) minmax(65px,.7fr) minmax(65px,.7fr) auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #8884}.rubric-row input[type=checkbox]{width:auto;min-height:auto}.rubric-row button{width:auto;padding:6px;min-height:36px}.rubric-labels{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}.rubric-ops{display:flex;gap:4px;flex-wrap:wrap}@media(max-width:650px){.rubric-row{grid-template-columns:1fr 1fr 1fr}.rubric-row>label:first-child{grid-column:1/-1}.rubric-ops{grid-column:1/-1}}
 </style><header><div class="subhead">LANTING REGION NATIONAL HIGH SCHOOL</div><h1>Cleanest Classroom</h1><div id="accountContext" class="muted"></div></header><main id="v">Loading…</main>
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import{getAuth,signInWithEmailAndPassword as signIn,sendPasswordResetEmail as reset,onAuthStateChanged,signOut,createUserWithEmailAndPassword,sendEmailVerification}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import{getFirestore,doc,getDoc,getDocs,setDoc,collection,query,where,serverTimestamp,Timestamp,runTransaction,writeBatch}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import{config}from"./config.js";
+import{MAX_CRITERIA,MAX_POINTS,defaultRubric,validateRubric,rubricIdAt,validateRatings,scorePercent,scoreRubric}from"./rubric-model.js";
 import{sections as legacySections}from"./sections.js";
 import{LEGACY,validYear,requestKey,recordYear,sectionKey,normalize,displaySection,validateSection,parseDelimited,parseTime,parseScheduleRows}from"./school-model.js";
 import{DAYS,DEFAULT_ROWS,MAX_SLOTS,timeLabel,slotKey,validateSlots,activeAt,mondayStart,nextMonday,gridRows,toggleSlot}from"./schedule-model.js";
 const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app),v=document.getElementById('v');
-const AREAS=['Front and board','Back','Sides','Floor and chairs','Trash bins','CR (comfort room)','Adjacent area'];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const $=id=>document.getElementById(id);
 const all=async q=>(await getDocs(q)).docs.map(d=>({id:d.id,...d.data()}));
@@ -96,25 +97,35 @@ async function score(){
   if(!slot){v.innerHTML='<p>No class to score right now.</p><button id="r">Check again</button>';$('r').onclick=safe(score);return nav()}
   return scoreSlot(slot,t);
 }
-async function scoreSlot(slot,t,preview=false){
-  const ref=preview?null:doc(db,'scores',`${t.y}-${t.m}-${t.d}_${slot.id}`),pick=[];
-  v.innerHTML=`${preview?'<p class="preview-banner"><b>Admin scoring preview:</b> no score will be saved.</p>':''}<h2>${esc(slot.section)}</h2><button id="ag">All good (fill with 4s)</button><p>1 = very dirty, 5 = spotless</p>`+AREAS.map((a,i)=>`<p>${a}</p><div class="o">${[1,2,3,4,5,...(i>4?[0]:[])].map(n=>`<button data-i="${i}" data-n="${n}">${n||'N/A'}</button>`).join('')}</div>`).join('')+'<button class="go" id="send">Submit score</button><p id="msg"></p>';
-  const paint=()=>v.querySelectorAll('[data-i]').forEach(b=>b.setAttribute('aria-pressed',pick[b.dataset.i]===+b.dataset.n));
-  v.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{pick[b.dataset.i]=+b.dataset.n;paint()});
-  $('ag').onclick=()=>{AREAS.forEach((_,i)=>{if(pick[i]!==0)pick[i]=4});paint()};
-  $('send').onclick=async()=>{
-    if(AREAS.some((_,i)=>pick[i]===undefined))return $('msg').textContent='Rate every area first.';
-    const button=$('send'),message=$('msg');button.disabled=true;
-    if(preview){const valid=pick.filter(n=>n>0);message.textContent='Preview only: '+(valid.reduce((a,b)=>a+b,0)/valid.length*20).toFixed(1)+'%. Nothing saved.';return}
-    try{await setDoc(ref,{slot:slot.id,section:slot.section,teacher:uid,v:pick,counted:slot.year?slot.counted:me.advisory!==slot.section,at:serverTimestamp(),...(slot.year?{year:slot.year,sectionId:slot.sectionId}:{})});message.textContent='Score submitted.'}
-    catch(e){message.textContent='Not saved. It may already be scored, or time is up.';button.disabled=false}
-  };
-  nav();
+async function rubricContext(targetYear=year){
+ const snap=await getDoc(doc(db,'rubricSettings',targetYear));
+ const pointer=snap.exists()?snap.data():null,id=rubricIdAt(pointer),upcoming=pointer?.nextId&&pointer.switchAt.toMillis()>Date.now()?pointer.nextId:'';
+ const ids=[...new Set([id,upcoming].filter(Boolean))],versions=new Map();
+ for(const key of ids){const r=await getDoc(doc(db,'rubrics',key));if(!r.exists())throw Error('Rubric version is missing. Contact the administrator.');versions.set(key,validateRubric(r.data()))}
+ return {pointer,id,upcoming,rubric:id?versions.get(id):defaultRubric(),next:upcoming?versions.get(upcoming):null};
+}
+async function scoreSlot(slot,t,preview=false,override=null,back=null){
+ const ctx=override?{id:'',rubric:validateRubric(override)}:await rubricContext(preview?year:recordYear(slot));
+ const rubric=ctx.rubric,ref=preview?null:doc(db,'scores',`${t.y}-${t.m}-${t.d}_${slot.id}`),pick=[];
+ v.innerHTML=`${preview?'<p class="preview-banner"><b>Admin scoring preview:</b> no score will be saved.</p>':''}<h2>${esc(slot.section)}</h2><p><b>${esc(rubric.title)}</b><br><small>Rate every criterion; N/A is excluded from the percentage. Higher points mean cleaner conditions.</small></p><button id="ag">All good — fill about 80%</button>`+rubric.criteria.map((c,i)=>`<section class="criterion-card"><h3>${esc(c.name)}</h3><p class="muted">Max ${c.max} points · Weight ${c.weight}</p><div class="rating-grid">${[...Array.from({length:c.max},(_,n)=>n+1),...(c.na?[0]:[])].map(n=>`<button data-i="${i}" data-n="${n}" aria-pressed="false" aria-label="${esc(c.name+': '+(n?n+' '+rubric.labels[n-1]:'Not applicable'))}">${n||'N/A'}${n&&rubric.labels[n-1]?'<small>'+esc(rubric.labels[n-1])+'</small>':''}</button>`).join('')}</div></section>`).join('')+'<p id="complete" role="status"></p><button class="go" id="send">'+(preview?'Calculate preview score':'Submit score')+'</button><p id="msg" role="status"></p>'+(back?'<button id="backRubric">Back to rubric editor</button>':'');
+ const paint=()=>{v.querySelectorAll('[data-i]').forEach(b=>b.setAttribute('aria-pressed',pick[b.dataset.i]===+b.dataset.n));$('complete').textContent=rubric.criteria.filter((_,i)=>pick[i]!==undefined).length+' of '+rubric.criteria.length+' rated'};
+ v.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{pick[b.dataset.i]=+b.dataset.n;paint()});
+ $('ag').onclick=()=>{rubric.criteria.forEach((c,i)=>{if(pick[i]!==0)pick[i]=Math.max(1,Math.round(c.max*.8))});paint()};
+ if(back)$('backRubric').onclick=back;
+ $('send').onclick=async()=>{
+   let percent;try{percent=scorePercent(rubric,pick)}catch(e){$('msg').textContent=e.message;return}
+   const button=$('send'),message=$('msg');
+   if(preview){message.textContent='Preview only: '+percent.toFixed(1)+'%. Nothing saved.';return}
+   button.disabled=true;
+   try{await setDoc(ref,{slot:slot.id,section:slot.section,teacher:uid,v:pick,counted:slot.year?slot.counted:me.advisory!==slot.section,at:serverTimestamp(),...(slot.year?{year:slot.year,sectionId:slot.sectionId}:{}),...(ctx.id?{rubricId:ctx.id}:{})});message.textContent='Score submitted.'}
+   catch(e){message.textContent='Not saved. It may already be scored, the time is up, or the rubric changed. Check Score again.';button.disabled=false}
+ };
+ paint();nav();
 }
 function scoringPreview(){
  if(me.role!=='admin')return;
- v.innerHTML='<h2>Scoring preview</h2><p class="preview-banner">Practice the exact scoring form. No schedule required, and nothing is written to Firestore.</p><label>Section<select id="previewSection">'+sectionOptions()+'</select></label><button class="go" id="openPreview">Open sample scoring form</button>';
- $('openPreview').onclick=()=>scoreSlot({section:sectionName($('previewSection').value||'Sample classroom')},now(),true);nav();
+ v.innerHTML='<h2>Scoring preview</h2><p class="preview-banner">Practice the active scoring form. No schedule required, and nothing is written to Firestore.</p><label>Section<select id="previewSection">'+sectionOptions()+'</select></label><button class="go" id="openPreview">Open sample scoring form</button><button id="previewEdit">Manage rubrics</button>';
+ $('openPreview').onclick=safe(()=>scoreSlot({section:sectionName($('previewSection').value||'Sample classroom')},now(),true));$('previewEdit').onclick=safe(rubricAdmin);nav();
 }
 async function results(){
   const currentWeek=mondayStart(),today=new Date(Date.now()+288e5).toISOString().slice(0,10);
@@ -123,14 +134,15 @@ async function results(){
     const target=$('resultYear').value,selected=Date.parse($('resultDate').value+'T00:00:00+08:00'),holder=$('resultRows');
     if(!Number.isFinite(selected)||selected>Date.now())return holder.textContent='Select a valid historical date.';
     const start=mondayStart(selected),end=start+7*86400000;
-    const [scores,allSched,teachers]=await Promise.all([all(query(collection(db,'scores'),where('at','>=',Timestamp.fromMillis(start)),where('at','<',Timestamp.fromMillis(end)))),all(collection(db,'schedule')),all(collection(db,'teachers'))]);
+    const [scores,allSched,teachers,rubrics]=await Promise.all([all(query(collection(db,'scores'),where('at','>=',Timestamp.fromMillis(start)),where('at','<',Timestamp.fromMillis(end)))),all(collection(db,'schedule')),all(collection(db,'teachers')),all(collection(db,'rubrics'))]);
+    const versions=new Map(rubrics.map(r=>[r.id,r]));
     const gotAll=scores.filter(s=>recordYear(s)===target),sched=allSched.filter(s=>recordYear(s)===target&&activeAt(s,start));
     const adv=Object.fromEntries(teachers.map(x=>[x.id,x.advisory])),t=now(),past=start<currentWeek;
     const keys=[...new Set([...sched.map(sectionKey),...gotAll.map(sectionKey)])];
     const rows=keys.map(key=>{
       const got=gotAll.filter(s=>sectionKey(s)===key&&s.counted);
       const due=sched.filter(s=>sectionKey(s)===key&&(s.year?s.counted:adv[s.teacher]!==s.section)&&(past||s.day<t.w||(s.day===t.w&&s.end+10<t.min))).length;
-      const pcts=got.map(s=>{const x=s.v.filter(n=>n);return x.reduce((a,b)=>a+b,0)/x.length*20});
+      const pcts=got.map(s=>scorePercent(scoreRubric(s,versions),s.v));
       const record=[...gotAll,...sched].find(s=>sectionKey(s)===key);
       const name=target===LEGACY?key:(target===year&&master.find(s=>s.id===key)?displaySection(master.find(s=>s.id===key)):record.section);
       return{name,n:got.length,due,p:pcts.length?pcts.reduce((a,b)=>a+b,0)/pcts.length:0,ok:got.length>0&&got.length>=.7*due};
@@ -286,8 +298,8 @@ function downloadCSV(name,rows){
 }
 function setup(){
  if(me.role!=='admin')return;
- v.innerHTML='<h2>School setup</h2><p class="muted">Manage your school without editing code.</p><div class="toolbar"><button id="yearsPage">School years</button><button id="sectionsPage">Sections</button><button id="periodsPage">Class periods</button><button id="teachersPage">Teacher accounts</button><button id="importPage">Import schedules</button></div><div class="panel"><b>Current school year: '+esc(year===LEGACY?'Legacy (not yet configured)':year)+'</b><p>'+master.filter(s=>!s.archived).length+' school sections · '+years.length+' saved school years</p><p>Set up sections first, then create and activate the school year.</p></div>';
- $('yearsPage').onclick=safe(schoolYears);$('sectionsPage').onclick=safe(sectionAdmin);$('periodsPage').onclick=safe(periodAdmin);$('teachersPage').onclick=safe(teacherAdmin);$('importPage').onclick=safe(scheduleImport);nav();
+ v.innerHTML='<h2>School setup</h2><p class="muted">Manage your school without editing code.</p><div class="toolbar"><button id="yearsPage">School years</button><button id="sectionsPage">Sections</button><button id="periodsPage">Class periods</button><button id="teachersPage">Teacher accounts</button><button id="importPage">Import schedules</button><button id="rubricPage">Scoring rubrics</button></div><div class="panel"><b>Current school year: '+esc(year===LEGACY?'Legacy (not yet configured)':year)+'</b><p>'+master.filter(s=>!s.archived).length+' school sections · '+years.length+' saved school years</p><p>Set up sections first, then create and activate the school year.</p></div>';
+ $('yearsPage').onclick=safe(schoolYears);$('sectionsPage').onclick=safe(sectionAdmin);$('periodsPage').onclick=safe(periodAdmin);$('teachersPage').onclick=safe(teacherAdmin);$('importPage').onclick=safe(scheduleImport);$('rubricPage').onclick=safe(rubricAdmin);nav();
 }
 async function schoolYears(){
  if(me.role!=='admin')return;
@@ -297,7 +309,10 @@ async function schoolYears(){
   const target=b.dataset.activate;
   if(!master.some(s=>!s.archived))return $('msg').textContent='Add at least one school section before activation.';
   if(!confirm('Activate SY '+target+'? Previous scores and schedules are retained as history. Teachers must submit or copy a timetable for this year; old schedules will no longer authorize scoring.'))return;
-  b.disabled=true;try{await runTransaction(db,async tx=>{const ref=doc(db,'schoolSettings','main'),old=await tx.get(ref),next=await tx.get(doc(db,'schoolYears',target));if(!next.exists()||(old.exists()&&old.data().activeYear>=target))throw Error('Choose a newer school year.');tx.set(ref,{activeYear:target})});await loadContext();await schoolYears();$('msg').textContent='School year activated.'}catch(e){$('msg').textContent=e.message;b.disabled=false}
+  b.disabled=true;try{await runTransaction(db,async tx=>{const ref=doc(db,'schoolSettings','main'),old=await tx.get(ref),next=await tx.get(doc(db,'schoolYears',target));if(!next.exists()||(old.exists()&&old.data().activeYear>=target))throw Error('Choose a newer school year.');
+ const previous=old.exists()?old.data().activeYear:LEGACY,prevRubric=await tx.get(doc(db,'rubricSettings',previous)),newRubric=await tx.get(doc(db,'rubricSettings',target));
+ if(prevRubric.exists()&&!newRubric.exists())tx.set(doc(db,'rubricSettings',target),prevRubric.data());
+ tx.set(ref,{activeYear:target})});await loadContext();await schoolYears();$('msg').textContent='School year activated.'}catch(e){$('msg').textContent=e.message;b.disabled=false}
  });nav();
 }
 function periodAdmin(){
@@ -386,6 +401,57 @@ async function scheduleImport(){
   }catch(e){$('msg').textContent='Import not completed: '+e.message}
  };
  $('importSave').onclick=()=>save(false);$('importApprove').onclick=()=>save(true);nav();
+}
+
+async function rubricAdmin(){
+ if(me.role!=='admin')return;
+ const targetYear=year,ctx=await rubricContext(targetYear),saved=await getDoc(doc(db,'rubricDrafts',targetYear));
+ let draft=saved.exists()?validateRubric(saved.data()):validateRubric(ctx.next||ctx.rubric),status=saved.exists()?'Saved draft loaded.':'';
+ const scopeName=targetYear===LEGACY?'Legacy setup':('SY '+targetYear);
+ const capture=()=>({title:$('rubricTitle').value,criteria:[...$('rubricCriteria').querySelectorAll('[data-row]')].map(el=>({name:el.querySelector('[data-name]').value,max:Number(el.querySelector('[data-max]').value),weight:Number(el.querySelector('[data-weight]').value),na:el.querySelector('[data-na]').checked})),labels:[...$('rubricLabels').querySelectorAll('input')].map(el=>el.value)});
+ const samePointer=(a,b)=>!a&&!b||!!a&&!!b&&a.currentId===b.currentId&&a.nextId===b.nextId&&a.switchAt?.isEqual(b.switchAt);
+ const notice=msg=>{$('rubricMsg').textContent=msg};
+ const render=()=>{
+  v.innerHTML=`<h2>Scoring rubric</h2><section class="panel"><b>${esc(scopeName)}</b><p>Active: <b>${esc(ctx.rubric.title)}</b> · ${ctx.rubric.criteria.length} criteria${ctx.id?'':' · Original default'}</p>${ctx.next?'<p>Scheduled: <b>'+esc(ctx.next.title)+'</b> · '+dateLabel(ctx.pointer.switchAt.toMillis())+'</p>':''}<p class="muted">Publishing creates an immutable new version effective next Monday. Previous scores will continue using their original rubric.</p></section>
+  <div class="toolbar"><button id="loadActiveRubric">Copy active rubric</button>${ctx.next?'<button id="loadNextRubric">Copy scheduled rubric</button>':''}<button id="resetRubric">Restore original draft</button></div>
+  <label>Rubric title<input id="rubricTitle" maxlength="100" value="${esc(draft.title)}"></label>
+  <div id="rubricCriteria">${draft.criteria.map((c,i)=>`<div class="rubric-row" data-row="${i}"><label>Criterion<input data-name maxlength="100" value="${esc(c.name)}"></label><label>Max points<input data-max type="number" min="1" max="10" value="${esc(c.max)}"></label><label>Weight<input data-weight type="number" min="1" max="100" value="${esc(c.weight)}"></label><label><input data-na type="checkbox" ${c.na?'checked':''}> N/A</label><div class="rubric-ops"><button type="button" data-up="${i}" ${i===0?'disabled':''} aria-label="Move criterion up">↑</button><button type="button" data-down="${i}" ${i===draft.criteria.length-1?'disabled':''} aria-label="Move criterion down">↓</button><button type="button" data-remove="${i}" ${draft.criteria.length===1?'disabled':''} aria-label="Remove criterion">Remove</button></div></div>`).join('')}</div>
+  <button id="addCriterion" ${draft.criteria.length>=MAX_CRITERIA?'disabled':''}>+ Add criterion</button>
+  <details class="panel"><summary>Rating descriptions (1–10)</summary><p>Descriptions apply to each criterion's numeric buttons. Leave a description empty to show only its number.</p><div id="rubricLabels" class="rubric-labels">${draft.labels.map((l,i)=>`<label>${i+1} point${i?'s':''}<input maxlength="50" value="${esc(l)}"></label>`).join('')}</div></details>
+  <p class="notice">The percentage is the weighted average of points earned ÷ maximum points. N/A removes that criterion's weight. At least one rated criterion is required.</p>
+  <div class="toolbar"><button id="saveRubricDraft">Save draft</button><button id="previewRubricDraft">Preview draft</button><button class="go" id="publishRubric">Publish for ${dateLabel(nextMonday())}</button></div><p id="rubricMsg" role="status">${esc(status)}</p>`;
+  const replace=(r,msg)=>{if(!confirm('Replace this editor draft? Unsaved changes will be lost.'))return;draft=validateRubric(r);status=msg;render()};
+  $('loadActiveRubric').onclick=()=>replace(ctx.rubric,'Active version copied to draft.');
+  if($('loadNextRubric'))$('loadNextRubric').onclick=()=>replace(ctx.next,'Scheduled version copied to draft.');
+  $('resetRubric').onclick=()=>replace(defaultRubric(),'Original defaults copied to draft.');
+  $('addCriterion').onclick=()=>{draft=capture();if(draft.criteria.length<MAX_CRITERIA)draft.criteria.push({name:'',max:5,weight:1,na:false});render()};
+  for(const [attr,fn] of [['up',(a,i)=>[a[i-1],a[i]]=[a[i],a[i-1]]],['down',(a,i)=>[a[i],a[i+1]]=[a[i+1],a[i]]],['remove',(a,i)=>a.splice(i,1)]]){
+   v.querySelectorAll('[data-'+attr+']').forEach(b=>b.onclick=()=>{draft=capture();fn(draft.criteria,Number(b.dataset[attr]));render()});
+  }
+  $('previewRubricDraft').onclick=()=>{try{draft=validateRubric(capture());safe(()=>scoreSlot({section:'Sample classroom'},now(),true,draft,render))()}catch(e){notice(e.message)}};
+  $('saveRubricDraft').onclick=async()=>{const b=$('saveRubricDraft');b.disabled=true;try{
+   draft=validateRubric(capture());await assertYear(targetYear);
+   await setDoc(doc(db,'rubricDrafts',targetYear),{...draft,updatedAt:serverTimestamp(),updatedBy:uid});status='Draft saved. Real scoring is unchanged.';notice(status)
+  }catch(e){notice(e.message)}finally{b.disabled=false}};
+  $('publishRubric').onclick=async()=>{const b=$('publishRubric');try{
+   draft=validateRubric(capture());const boundary=nextMonday();
+   if(!confirm('Publish this rubric for '+dateLabel(boundary)+'? '+(ctx.next?'This replaces the currently scheduled version. ':'')+'Current and past scores will remain unchanged.'))return;
+   b.disabled=true;
+   await runTransaction(db,async tx=>{
+    const school=await tx.get(doc(db,'schoolSettings','main')),pointerRef=doc(db,'rubricSettings',targetYear),p=await tx.get(pointerRef);
+    if((school.exists()?school.data().activeYear:LEGACY)!==targetYear)throw Error('School year changed. Reload.');
+    const existing=p.exists()?p.data():null;
+    if(!samePointer(existing,ctx.pointer)||boundary!==nextMonday())throw Error('A rubric was published or the week changed. Reload and review again.');
+    const version=doc(collection(db,'rubrics'));
+    tx.set(version,{...draft,createdAt:serverTimestamp(),createdBy:uid});
+    tx.set(pointerRef,{currentId:rubricIdAt(existing),nextId:version.id,switchAt:Timestamp.fromMillis(boundary)});
+    tx.set(doc(db,'rubricDrafts',targetYear),{...draft,updatedAt:serverTimestamp(),updatedBy:uid});
+   });
+   await rubricAdmin();notice('Rubric published for '+dateLabel(boundary)+'. Current scoring remains unchanged until then.');
+  }catch(e){notice(e.message||'Unable to publish.');b.disabled=false}};
+  nav();
+ };
+ render();
 }
 
 </script>

@@ -1,4 +1,4 @@
-# LRNHS Cleanest Classroom — School management upgrade (v3)
+# LRNHS Cleanest Classroom — School management and configurable rubrics (v3.1)
 
 GitHub Pages hosts the existing Firebase web application. Existing Firebase project, authentication accounts, teacher profiles, scores, and schedules are preserved. No production data migration is performed automatically.
 
@@ -26,17 +26,25 @@ Teacher is matched to the registered profile's saved email or full UID; section 
 
 **Save pending requests** writes all proposals atomically to Firestore after verifying no request changed since the preview. **Save & approve** additionally approves each eligible teacher's schedule for next Monday, reports any left pending, and is disabled if the preview finds overlapping classroom assignments. An administrator may still review conflicts individually. Approval is transactional per teacher, not batch-atomic across teachers. All imports remain restricted to admins.
 
+## Scoring rubric management (v3.1)
+
+Open **School setup → Scoring rubrics**. Edit the rubric title, add, reorder or remove 1–12 criteria, set the maximum points (1–10), relative weights (1–100), and whether each criterion permits N/A. In Rating descriptions, customize the numeric labels shared among criteria. Save the draft to Firebase, preview it with the same scoring form teachers will see, or publish a new version. The draft is not used for actual scoring until published and effective.
+
+The original seven-criterion, equal-weight five-point rubric stays active until a custom version takes effect. Publishing creates an immutable version, with automatic activation at the next Monday midnight in Philippine time, so a scoring week uses a consistent rubric. Republishing before that boundary replaces the scheduled version, not the active one. Existing annual rollover copies the published active and scheduled rubric pointers into the new school year; saved unpublished drafts do not automatically carry over. The admin may customize the copied rubric. Teachers cannot edit or publish rubrics.
+
+For a submitted evaluation, the percentage is the weighted mean of each rated value divided by its criterion's maximum, multiplied by 100. N/A contributes neither points nor weight; at least one criterion must be rated. Weight is relative, not a prescribed percentage; equal weights treat criteria equally. For legacy equal five-point criteria, the original calculation is retained exactly.
+
 ## Score, preview and results
 
-The scoring form remains seven ratings, with N/A only for the final two. A schedule authorizes scoring from its start through the existing ten-minute grace window. If windows overlap, teachers choose the class. Firestore validates the assigned teacher, section, active school year, the Philippine date/time, rating values and immutable score ID; teacher-owned drafts never activate scoring. Annual advisory exclusion is fixed on the approved schedule, so later profile changes do not change past scores. When moving to a new school year, old schedules remain stored but no longer authorize scores. **Preview** is admin-only in the interface and simulates the real scoring form without making any score write. **Results** lets an administrator select the school year and week, including legacy records. Legacy ranking coverage continues to depend on the current advisory fields, as in v2; annual coverage uses the snapshot. Historical score and section labels remain in stored records.
+The form uses the active rubric automatically. A schedule authorizes scoring from its start through the existing ten-minute grace window. If windows overlap, teachers choose the class. Firestore validates the assigned teacher, section, active school year and rubric version, Philippine date/time, rating values and immutable score ID; teacher-owned drafts never activate scoring. Annual advisory exclusion is fixed on the approved schedule. **Preview** is admin-only and uses the active form without writing scores; the rubric editor also previews its unsaved draft. **Results** calculates historical scores using the immutable rubric ID stored with each submission. Pre-v3.1 scores without rubric IDs use the original built-in rubric. If a referenced historical rubric is missing, results show an error rather than silently recomputing with a different version. Legacy ranking coverage continues to depend on the current advisory fields, as in v2; annual coverage uses the snapshot. Historical score and section labels remain in stored records.
 
 ## Deploy safely to existing Firebase + GitHub Pages
 
 - Do not replace `config.js` or create another Firebase project. Save the current production rules before modifying.
 - Review the branch; run local tests. Publish the reviewed `firestore.rules` to the existing Firestore Console first, then merge the branch into main. GitHub Pages does not publish Firebase rules.
 - With no active year configured, the old schedule/score schema remains accepted. Keep legacy mode until real sections and class period settings are configured. Activation is a deliberate cutover, not an automatic migration. No old database records need to be deleted.
-- After deployment, check admin login, preview, section editing, a verified test teacher signup, pending account and timetable approval, and real assigned scoring within an authorized window. Do not distribute to staff until the live checks pass.
-- Rollback BEFORE activation: revert UI and restore prior Firestore rules if no newly approved annual schedule exists (keep new rules if unsure). AFTER activation, do not restore old rules: they ignore school-year isolation. Keep the new rules and plan any migration/rollback first.
+- After deployment, check admin login, rubric editor, saved draft and non-writing preview, section editing, a verified test teacher signup, pending account and timetable approval, and real assigned scoring within an authorized window. Do not distribute to staff until the live checks pass.
+- Before rollback, check whether any custom rubric has been published. Do not restore v3.0 rules or scoring code after custom rubric activation: they cannot validate or calculate new-format scores. Preserve immutable rubric records and use a reviewed forward fix or migration. School-year rollback BEFORE activation: revert UI and restore prior Firestore rules if no newly approved annual schedule exists (keep new rules if unsure). AFTER activation, do not restore old rules: they ignore school-year isolation. Keep the new rules and plan any migration/rollback first.
 
 ## Tests (local only)
 
@@ -48,7 +56,7 @@ npm test
 npm run test:emulator
 ```
 
-Or run `npm run test:rules` against a running local Firestore emulator by setting FIRESTORE_EMULATOR_HOST. Uses disposable project `demo-cleanest-classroom`. Positive score tests are weekday/time sensitive. DOM tests use mocked Firebase, actual Firestore access rules are tested with the emulator. Live browser/account workflow still requires the owner's validation.
+Or run `npm run test:rules` against a running local Firestore emulator by setting FIRESTORE_EMULATOR_HOST. Uses disposable project `demo-cleanest-classroom`. Positive score tests using actual server time are weekday/time sensitive and skip on weekends. The additional rubric-clock test runs the exact scoring validator in a disposable test-only rules harness with explicit weekday timestamps, covering both sides of the Monday transition and maximum-size rubrics. These test routes are not present in production rules. DOM tests use mocked Firebase, actual Firestore access rules are tested with the emulator. Live browser/account workflow still requires the owner's validation.
 
 Vendored SheetJS CE 0.20.3 (Apache-2.0) is loaded only when an Excel file is imported, from `vendor/xlsx.js`. Source: https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs. SHA-256: 1a0fb062ee9781b13f6687371b202aaefc53b6ce55b530c027e01f9c087b77db. License: `vendor/SHEETJS-LICENSE.txt`.
 

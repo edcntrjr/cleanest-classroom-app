@@ -13,6 +13,81 @@ service cloud.firestore {
     function ownRequestId() {
       return activeYear() == 'legacy' ? request.auth.uid : activeYear() + '_' + request.auth.uid;
     }
+    function rubricPointer(y) { return /databases/$(db)/documents/rubricSettings/$(y); }
+    function rubricVersion(id) { return /databases/$(db)/documents/rubrics/$(id); }
+    function rubricFrom(p,when) {
+      return p.nextId != '' && when >= p.switchAt ? p.nextId : p.currentId;
+    }
+    function rubricForYearAt(y,when) {
+      return exists(rubricPointer(y)) ? rubricFrom(get(rubricPointer(y)).data,when) : '';
+    }
+    function rubricForYear(y) { return rubricForYearAt(y,request.time); }
+    function criterion(c) {
+      return c.max is int && c.max in [1,2,3,4,5,6,7,8,9,10]
+        && c.weight is int && c.weight >= 1 && c.weight <= 100
+        && c.na is bool && c.name is string;
+    }
+    function criteria(c) {
+      return c is list && c.size() >= 1 && c.size() <= 12
+        && criterion(c[0])
+        && (c.size() <= 1 || criterion(c[1]))
+        && (c.size() <= 2 || criterion(c[2]))
+        && (c.size() <= 3 || criterion(c[3]))
+        && (c.size() <= 4 || criterion(c[4]))
+        && (c.size() <= 5 || criterion(c[5]))
+        && (c.size() <= 6 || criterion(c[6]))
+        && (c.size() <= 7 || criterion(c[7]))
+        && (c.size() <= 8 || criterion(c[8]))
+        && (c.size() <= 9 || criterion(c[9]))
+        && (c.size() <= 10 || criterion(c[10]))
+        && (c.size() <= 11 || criterion(c[11]))
+        ;
+    }
+    function rubricContent(d) {
+      return d.title is string && d.title.size() > 0 && d.title.size() <= 100
+        && criteria(d.criteria) && d.labels is list && d.labels.size() == 10;
+    }
+    function nextMondayAt(t) {
+      let local = t + duration.value(8, 'h');
+      return t > request.time && t <= request.time + duration.value(7,'d')
+        && local.dayOfWeek() == 1 && local == local.date();
+    }
+    function scheduleRubric(y,d) {
+      return y == activeYear()
+        && d.keys().hasAll(['currentId','nextId','switchAt'])
+        && d.keys().hasOnly(['currentId','nextId','switchAt'])
+        && d.currentId == rubricForYear(y)
+        && d.nextId is string && d.nextId.matches('[A-Za-z0-9_-]{1,100}')
+        && d.switchAt is timestamp && nextMondayAt(d.switchAt)
+        && existsAfter(rubricVersion(d.nextId));
+    }
+    function carryRubric(y,d) {
+      return y != activeYear() && !exists(rubricPointer(y))
+        && getAfter(yearPath()).data.activeYear == y
+        && exists(rubricPointer(activeYear()))
+        && d == get(rubricPointer(activeYear())).data;
+    }
+    match /rubrics/{id} {
+      allow read: if staff();
+      allow create: if admin() && request.resource.data.keys().hasAll(['title','criteria','labels','createdAt','createdBy'])
+        && request.resource.data.keys().hasOnly(['title','criteria','labels','createdAt','createdBy'])
+        && request.resource.data.createdAt == request.time && request.resource.data.createdBy == request.auth.uid
+        && rubricContent(request.resource.data);
+      // Published definitions are never updated or deleted, including by admins.
+    }
+    match /rubricSettings/{y} {
+      allow read: if staff();
+      allow create, update: if admin() && (scheduleRubric(y,request.resource.data) || carryRubric(y,request.resource.data));
+    }
+    match /rubricDrafts/{y} {
+      allow read: if admin();
+      allow create, update: if admin() && y == activeYear()
+        && request.resource.data.keys().hasAll(['title','criteria','labels','updatedAt','updatedBy'])
+        && request.resource.data.keys().hasOnly(['title','criteria','labels','updatedAt','updatedBy'])
+        && request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid
+        && rubricContent(request.resource.data);
+      allow delete: if admin() && y == activeYear();
+    }
     match /schoolSettings/{id} {
       allow read: if signedIn();
       allow create, update: if admin() && id == 'main'
@@ -80,19 +155,49 @@ service cloud.firestore {
     }
     function rating(n) { return n is int && n in [1,2,3,4,5]; }
     function optionalRating(n) { return n is int && n in [0,1,2,3,4,5]; }
+    function defaultRatings(v) {
+      return v is list && v.size() == 7 && rating(v[0]) && rating(v[1])
+        && rating(v[2]) && rating(v[3]) && rating(v[4])
+        && optionalRating(v[5]) && optionalRating(v[6]);
+    }
+    function customRating(n,c) {
+      return n is int && n >= 0 && n <= c.max && (n > 0 || c.na == true);
+    }
+    function customRatings(v,c) {
+      return v is list && c is list && c.size() >= 1 && c.size() <= 12 && v.size() == c.size()
+        && v.hasAny([1,2,3,4,5,6,7,8,9,10]) && customRating(v[0],c[0])
+        && (c.size() <= 1 || customRating(v[1],c[1]))
+        && (c.size() <= 2 || customRating(v[2],c[2]))
+        && (c.size() <= 3 || customRating(v[3],c[3]))
+        && (c.size() <= 4 || customRating(v[4],c[4]))
+        && (c.size() <= 5 || customRating(v[5],c[5]))
+        && (c.size() <= 6 || customRating(v[6],c[6]))
+        && (c.size() <= 7 || customRating(v[7],c[7]))
+        && (c.size() <= 8 || customRating(v[8],c[8]))
+        && (c.size() <= 9 || customRating(v[9],c[9]))
+        && (c.size() <= 10 || customRating(v[10],c[10]))
+        && (c.size() <= 11 || customRating(v[11],c[11]))
+
+        ;
+    }
+    function ratingsFor(s,id) {
+      return (id == '' && !('rubricId' in s) && defaultRatings(s.v))
+        || (id != '' && s.rubricId == id && customRatings(s.v,get(rubricVersion(id)).data.criteria));
+    }
     function validScope(p,s) {
       return (activeYear() == 'legacy' && !('year' in p)
-        && s.keys().hasOnly(['slot','section','teacher','v','counted','at'])
+        && s.keys().hasOnly(['slot','section','teacher','v','counted','at','rubricId'])
         && s.counted == (me().advisory != p.section))
         || (activeYear() != 'legacy' && p.year == activeYear() && s.year == p.year
         && s.sectionId == p.sectionId && s.sectionId is string
         && s.keys().hasAll(['year','sectionId'])
-        && s.keys().hasOnly(['slot','section','teacher','v','counted','at','year','sectionId'])
+        && s.keys().hasOnly(['slot','section','teacher','v','counted','at','year','sectionId','rubricId'])
         && p.counted is bool && s.counted == p.counted);
     }
-    function valid(id, s) {
+    function valid(id,s) { return validAt(id,s,request.time); }
+    function validAt(id, s, when) {
       let p = get(/databases/$(db)/documents/schedule/$(s.slot)).data;
-      let t = request.time + duration.value(8, 'h');
+      let t = when + duration.value(8, 'h');
       let m = t.hours() * 60 + t.minutes();
       return s.keys().hasAll(['slot','section','teacher','v','counted','at'])
         && s.slot is string && s.section is string && s.teacher is string
@@ -100,13 +205,11 @@ service cloud.firestore {
         && p.teacher == request.auth.uid && s.teacher == request.auth.uid && s.section == p.section
         && p.day is int && p.day >= 1 && p.day <= 5
         && p.start is int && p.end is int && p.start >= 0 && p.end > p.start && p.end <= 1439
-        && (!('activeFrom' in p) || request.time >= p.activeFrom)
-        && (!('activeUntil' in p) || request.time < p.activeUntil)
+        && (!('activeFrom' in p) || when >= p.activeFrom)
+        && (!('activeUntil' in p) || when < p.activeUntil)
         && t.dayOfWeek() == p.day && m >= p.start && m <= p.end + 10
-        && s.at == request.time && s.counted is bool && validScope(p,s)
-        && s.v is list && s.v.size() == 7 && rating(s.v[0]) && rating(s.v[1])
-        && rating(s.v[2]) && rating(s.v[3]) && rating(s.v[4])
-        && optionalRating(s.v[5]) && optionalRating(s.v[6]);
+        && s.at == when && s.counted is bool && validScope(p,s)
+        && ratingsFor(s,rubricForYearAt(activeYear(),when));
     }
   }
 }

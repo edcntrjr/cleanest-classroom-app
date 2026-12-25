@@ -1,7 +1,9 @@
 import {readFileSync} from 'node:fs';
 import {before,after,test} from 'node:test';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {doc,getDoc,setDoc,updateDoc,deleteDoc,serverTimestamp,Timestamp,collection,getDocs,query,where} from 'firebase/firestore';
+import {doc,getDoc,setDoc,updateDoc,deleteDoc,serverTimestamp,Timestamp,collection,getDocs,query,where,writeBatch} from 'firebase/firestore';
+import {defaultRubric} from '../rubric-model.js';
+import {nextMonday} from '../schedule-model.js';
 let env;
 const t=new Date(Date.now()+28800000),day=t.getUTCDay()||7,minute=t.getUTCHours()*60+t.getUTCMinutes();
 const teacher='teacher-a',other='teacher-b',admin='admin-a';
@@ -126,4 +128,41 @@ test('yearly scoring requires active year, matching section ID and immutable adv
  await assertFails(setDoc(doc(a,'scores',key('admin-created')),score('admin-created')));
  await assertSucceeds(setDoc(doc(a,'scores',key('annual')),score('annual',full)));
  await assertFails(updateDoc(doc(a,'scores',key('annual')),{counted:true}));
+});
+test('rubric drafts and published definitions are admin-only, immutable and validate bounds',async()=>{
+ const a=db(teacher),d=db(admin),r=defaultRubric(),version={...r,createdAt:serverTimestamp(),createdBy:admin},draft={...r,updatedAt:serverTimestamp(),updatedBy:admin};
+ await assertFails(setDoc(doc(a,'rubricDrafts','2026-2027'),draft));
+ await assertFails(setDoc(doc(a,'rubrics','custom'),version));
+ await assertSucceeds(setDoc(doc(d,'rubricDrafts','2026-2027'),draft));
+ await assertFails(getDoc(doc(a,'rubricDrafts','2026-2027')));
+ await assertFails(setDoc(doc(d,'rubrics','bad'),{...version,criteria:[{name:'Bad',max:11,weight:1,na:false}]}));
+ await assertFails(setDoc(doc(d,'rubrics','bad'),{...version,criteria:[]}));
+ await assertFails(setDoc(doc(d,'rubrics','bad'),{...version,criteria:Array(13).fill(r.criteria[0])}));
+ await assertSucceeds(setDoc(doc(d,'rubrics','custom'),version));
+ await assertSucceeds(setDoc(doc(d,'rubrics','maxCriteria'),{...version,criteria:Array.from({length:12},(_,i)=>({...r.criteria[0],name:'Criterion '+i}))}));
+ await assertSucceeds(getDoc(doc(a,'rubrics','custom')));
+ await assertFails(updateDoc(doc(d,'rubrics','custom'),{title:'Rewrite history'}));
+ await assertFails(deleteDoc(doc(d,'rubrics','custom')));
+});
+test('rubric publication enforces future Monday, immutable active identity and annual carry',async()=>{
+ const a=db(teacher),d=db(admin),y='2026-2027',pointer=doc(d,'rubricSettings',y),boundary=Timestamp.fromMillis(nextMonday()),payload={currentId:'',nextId:'custom',switchAt:boundary};
+ await assertFails(setDoc(doc(a,'rubricSettings',y),payload));
+ await assertFails(setDoc(pointer,{...payload,switchAt:Timestamp.fromMillis(Date.now()-1000)}));
+ await assertFails(setDoc(pointer,{...payload,switchAt:Timestamp.fromMillis(nextMonday()+3600000)}));
+ await assertFails(setDoc(pointer,{...payload,currentId:'custom'}));
+ await assertFails(setDoc(pointer,{...payload,nextId:'missing'}));
+ // Real UI creates the version and pointer in one atomic transaction.
+ const batch=writeBatch(d);
+ batch.set(doc(d,'rubrics','newVersion'),{...defaultRubric(),createdAt:serverTimestamp(),createdBy:admin});
+ batch.set(pointer,{...payload,nextId:'newVersion'});
+ batch.set(doc(d,'rubricDrafts',y),{...defaultRubric(),updatedAt:serverTimestamp(),updatedBy:admin});
+ await assertSucceeds(batch.commit());
+ await assertSucceeds(getDoc(doc(a,'rubricSettings',y)));
+ await assertFails(deleteDoc(pointer));
+ await assertSucceeds(setDoc(doc(d,'schoolYears','2027-2028'),{label:'2027-2028',createdAt:serverTimestamp()}));
+ const rollover=writeBatch(d);
+ rollover.set(doc(d,'schoolSettings','main'),{activeYear:'2027-2028'});
+ rollover.set(doc(d,'rubricSettings','2027-2028'),{...payload,nextId:'newVersion'});
+ await assertSucceeds(rollover.commit());
+ await assertFails(setDoc(pointer,payload)); // inactive year's rubric is frozen
 });
