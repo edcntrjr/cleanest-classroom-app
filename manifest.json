@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "LRNHS Cleanest Classroom",
-  "short_name": "Classroom",
-  "description": "Teacher schedules and classroom cleanliness scoring",
+  "name": "LRNHS Project TIKAS",
+  "short_name": "TIKAS",
+  "description": "Digital school monitoring, assessment and recognition · An SSLG Initiative",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

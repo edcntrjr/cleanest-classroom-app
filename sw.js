@@ -1,7 +1,7 @@
 // Only the public offline notice is stored; never cache the app shell,
 // Firebase requests, scores, profiles, authentication or other school sites.
 const PREFIX = 'lrnhs-cleanest-classroom-offline-';
-const CACHE = PREFIX + 'v3.3.0';
+const CACHE = PREFIX + 'tikas-1';
 const OFFLINE = new URL('./offline.html', self.registration.scope).href;
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache =>
@@ -23,7 +23,7 @@ self.addEventListener('fetch', event => {
   if (![scope.pathname, scope.pathname + 'index.html', scope.pathname + 'offline.html'].includes(url.pathname)) return;
   event.respondWith(fetch(request, {cache: 'no-store'}).catch(async () =>
     (await caches.open(CACHE)).match(OFFLINE).then(response =>
-      response || new Response('Offline. Reconnect and reopen Cleanest Classroom.', {
+      response || new Response('Offline. Reconnect and reopen Project TIKAS.', {
         status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8'}
       })
     )

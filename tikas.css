@@ -1,0 +1,12 @@
+:root{--m:#17634f}
+.tikas-tagline{margin:0 0 5px;font-size:.82rem;opacity:.8}
+.tikas-page{padding:4px 0}.tikas-page h2{font-size:1.55rem}
+.tikas-hero{padding:22px;border-radius:14px;background:#174f43;color:white;margin:12px 0}
+.tikas-hero h3{font-size:1.45rem;margin:8px 0}.tikas-hero p{margin:0}
+.tikas-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.tikas-page input[type=checkbox]{width:1.2rem;height:1.2rem;min-height:0;vertical-align:middle;margin:8px}
+.tikas-page fieldset{border:1px solid #8885;border-radius:10px;margin:12px 0;padding:12px;min-width:0}
+.tikas-table{font-size:.88rem;min-width:560px}.tikas-table th{background:#17634f;color:white}.tikas-table td,.tikas-table th{text-align:left;padding:9px;vertical-align:top}.tikas-table tr:nth-child(even){background:#8881}
+.tikas-page .rating-grid{grid-template-columns:repeat(auto-fit,minmax(48px,1fr))}.tikas-page .rating-grid button{font-size:1.08rem;min-height:48px}
+#tikasCertificate{display:none}
+@media print{body{padding:0;max-width:none;color:#111;background:white}header,nav,button,input,select,.pwa-tools,#tkMsg{display:none!important}.gridwrap{overflow:visible}.tikas-table{min-width:0;font-size:9pt}.tikas-table th{background:#ddd;color:#111}.panel{break-inside:avoid}.tikas-page{padding:0}body:has(#tikasCertificate)>:not(#tikasCertificate){display:none!important}#tikasCertificate{display:block;text-align:center;border:6px double #17634f;padding:40px;color:#123;min-height:70vh}#tikasCertificate h1{font-size:32pt}#tikasCertificate h2{font-size:22pt}.signature{margin-top:70px}}

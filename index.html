@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>LRNHS Cleanest Classroom</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#0b6e69"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Classroom"><link rel="stylesheet" href="pwa.css"><script src="pwa.js" defer></script>
+<title>LRNHS Project TIKAS</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#0b6e69"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="TIKAS"><link rel="stylesheet" href="pwa.css"><link rel="stylesheet" href="tikas.css"><script src="pwa.js" defer></script>
 <style>
 :root{color-scheme:light dark;--m:#0b6e69}body{font:16px system-ui;max-width:1100px;margin:auto;padding:20px;line-height:1.45}h1{font-size:clamp(1.5rem,4vw,2.2rem);letter-spacing:-.04em;margin:0 0 8px}h2{font-size:1.45rem;letter-spacing:-.02em}input,select,textarea,button{border:1px solid #8885;border-radius:8px}textarea{width:100%;min-height:120px;padding:10px;font:inherit;box-sizing:border-box}button{background:transparent;color:inherit}button:hover:not(:disabled){outline:1px solid var(--m)}nav{position:relative}header{border-bottom:1px solid #8885;padding-bottom:10px;margin-bottom:16px}.subhead{font-size:13px;color:var(--m);font-weight:700;letter-spacing:.06em}.notice{border-left:3px solid var(--m);padding:10px 12px;background:#0b6e6910}.toolbar{display:flex;gap:8px;flex-wrap:wrap}.toolbar>*{flex:1;min-width:130px} .list-row{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;border-bottom:1px solid #8884;padding:8px 0}.list-row button{width:auto;min-width:76px}.preview-banner{border:1px solid #ba8c29;border-radius:8px;padding:12px;background:#ba8c2910}@media(max-width:550px){body{padding:12px}nav button{font-size:14px;min-width:90px}.list-row{grid-template-columns:1fr 1fr}.list-row>div{grid-column:1/-1}}
 input,select,button{font:inherit;width:100%;box-sizing:border-box;min-height:46px;margin:4px 0;padding:8px}
@@ -7,11 +7,12 @@ input,select,button{font:inherit;width:100%;box-sizing:border-box;min-height:46p
 nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}nav button{width:auto;flex:1;min-width:95px}
 .panel{border:1px solid #8885;border-radius:12px;padding:14px;margin:12px 0}.gridwrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:580px}th,td{border:1px solid #8885;padding:4px;text-align:center}td button{margin:0;min-height:48px;border:1px solid #8885;border-radius:6px;background:transparent;color:inherit}td button[aria-pressed=true]{background:var(--m);color:white}.muted{opacity:.8}.compact{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.compact>*{flex:1;min-width:130px}.status{min-height:1.4em}.go:disabled{opacity:.55}h2{margin-top:8px}label{display:block}.requests{display:grid;gap:8px}button{cursor:pointer}button:disabled{cursor:default}
 .rating-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(65px,1fr));gap:6px}.rating-grid button{min-height:54px;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:6px}.rating-grid button small{font-size:11px;line-height:1.15;overflow-wrap:anywhere}.criterion-card{border:1px solid #8884;border-radius:12px;padding:12px;margin:12px 0}.criterion-card h3{font-size:1rem;margin:0 0 8px}.rubric-row{display:grid;grid-template-columns:minmax(140px,2fr) minmax(65px,.7fr) minmax(65px,.7fr) auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #8884}.rubric-row input[type=checkbox]{width:auto;min-height:auto}.rubric-row button{width:auto;padding:6px;min-height:36px}.rubric-labels{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}.rubric-ops{display:flex;gap:4px;flex-wrap:wrap}@media(max-width:650px){.rubric-row{grid-template-columns:1fr 1fr 1fr}.rubric-row>label:first-child{grid-column:1/-1}.rubric-ops{grid-column:1/-1}}
-</style><header><div class="pwa-heading"><img class="app-mark" src="icon-192.png" alt="" width="48" height="48"><div><div class="subhead">LANTING REGION NATIONAL HIGH SCHOOL</div><h1>Cleanest Classroom</h1><div id="accountContext" class="muted"></div></div></div><div class="pwa-tools"><span id="connection" class="connection" role="status">Checking network…</span><button id="installApp" type="button">Install app</button></div><p id="pwaOffline" class="notice" role="alert" tabindex="-1" hidden>Offline. Reconnect before saving or submitting. If a submission was already in progress, check its result before retrying.</p></header><dialog id="installHelp" aria-labelledby="installTitle"><h2 id="installTitle">Install Cleanest Classroom</h2><p><b>Android:</b> In Chrome, open the three-dot menu and choose Install app or Add to Home screen.</p><p><b>iPhone / iPad:</b> Open this website in Safari, tap Share, then Add to Home Screen. Enable Open as Web App if offered.</p><p><b>Computer:</b> In a supported browser, use the install icon in the address bar or the browser menu.</p><p>Use your existing account. An internet connection is required for school records and scoring.</p><button class="go" id="closeInstallHelp" type="button">Done</button></dialog><main id="v">Loading…</main>
+</style><header><div class="pwa-heading"><img class="app-mark" src="icon-192.png" alt="" width="48" height="48"><div><div class="subhead">LANTING REGION NATIONAL HIGH SCHOOL</div><h1>Project TIKAS</h1><p class="tikas-tagline">Teknolohiya, Integridad, Kalinisan, Asal at Sipag · An SSLG Initiative</p><p class="tikas-tagline">Reliable Assessment. Digital Innovation. School Excellence.</p><div id="accountContext" class="muted"></div></div></div><div class="pwa-tools"><span id="connection" class="connection" role="status">Checking network…</span><button id="installApp" type="button">Install app</button></div><p id="pwaOffline" class="notice" role="alert" tabindex="-1" hidden>Offline. Reconnect before saving or submitting. If a submission was already in progress, check its result before retrying.</p></header><dialog id="installHelp" aria-labelledby="installTitle"><h2 id="installTitle">Install Project TIKAS</h2><p><b>Android:</b> In Chrome, open the three-dot menu and choose Install app or Add to Home screen.</p><p><b>iPhone / iPad:</b> Open this website in Safari, tap Share, then Add to Home Screen. Enable Open as Web App if offered.</p><p><b>Computer:</b> In a supported browser, use the install icon in the address bar or the browser menu.</p><p>Use your existing account. An internet connection is required for school records and scoring.</p><button class="go" id="closeInstallHelp" type="button">Done</button></dialog><main id="v">Loading…</main>
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import{getAuth,signInWithEmailAndPassword as signIn,sendPasswordResetEmail as reset,onAuthStateChanged,signOut,createUserWithEmailAndPassword,sendEmailVerification}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import{getFirestore,doc,getDoc,getDocFromServer,getDocs,onSnapshot,setDoc,collection,query,where,serverTimestamp,Timestamp,runTransaction,writeBatch}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import{createTikas}from"./tikas.js";
 import{config}from"./config.js";
 import{MAX_CRITERIA,MAX_POINTS,defaultRubric,validateRubric,rubricIdAt,validateRatings,scorePercent,scoreRubric}from"./rubric-model.js";
 import{sections as legacySections}from"./sections.js";
@@ -46,6 +47,8 @@ async function assertYear(expected){
 
 const safe=fn=>async()=>{if(profileLocked)return lockedHome();try{await fn()}catch(e){if(profileLocked)return lockedHome();console.error(e);v.innerHTML='<p role="alert">Unable to load this page. Check your connection and permissions.</p>';if(me)nav();else login()}};
 const ownSchedule=id=>all(query(collection(db,'schedule'),where('teacher','==',id)));
+const tikas=createTikas({db,v,doc,collection,query,where,getDoc,getDocFromServer,getDocs,setDoc,runTransaction,writeBatch,serverTimestamp,Timestamp,esc,nav,context:()=>({year,uid,me,sections,years,sectionName}),legacyScore:()=>legacyScore()});
+async function score(){return tikas.today()}
 const dateLabel=ms=>new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium'}).format(ms);
 
 
@@ -103,12 +106,12 @@ function pendingHome(){
 function nav(){
   if(profileLocked)return lockedHome();
   const bar=document.createElement('nav');bar.setAttribute('aria-label','Main navigation');
-  const items=me.role==='pending'?[['My Schedule',()=>editSchedule(uid)],['Account status',pendingHome]]:[['Score',score],['My Schedule',()=>editSchedule(uid)],...(me.role==='admin'?[['Results',results],['Schedules',monitor],['School setup',setup],['Preview',scoringPreview]]:[])];
+  const items=me.role==='pending'?[['My Schedule',()=>editSchedule(uid)],['Account status',pendingHome]]:me.role==='officer'?[['My assessments',score],['Recognition',tikas.recognition]]:[['My assessments',score],['My Schedule',()=>editSchedule(uid)],['Recognition',tikas.recognition],...(me.role==='admin'?[['Assignments',tikas.assignments],['Tabulations',tikas.reports],['Assessment policy',tikas.policyEditor],['Legacy results',results],['Schedules',monitor],['School setup',setup],['Preview',scoringPreview]]:[])];
   items.push(['Log out',()=>signOut(auth)]);
   for(const[n,f]of items){const b=document.createElement('button');b.textContent=n;b.onclick=safe(async()=>{if(n!=='Log out')await loadContext();await f()});bar.append(b)}
   v.prepend(bar);
 }
-async function score(){
+async function legacyScore(){
   const t=now();
   const eligible=(await ownSchedule(uid)).filter(s=>scope(s)&&activeAt(s,Date.now())&&s.day===t.w&&t.min>=s.start&&t.min<=Math.min(s.end+10,1439));
   // When the grace period overlaps the next class, let the teacher choose.
@@ -188,7 +191,7 @@ async function editSchedule(target){
   const priorSlots=prior.filter(s=>activeAt(s,priorDate)).map(s=>({day:s.day,start:s.start,end:s.end,section:s.sectionId||master.find(m=>displaySection(m)===s.section||m.name===s.section)?.id||s.section}));
   const owner=target===uid?me:(await getDoc(doc(db,'teachers',target))).data();
   const person=owner?.name||target;
-  const lockedTarget=!accountActive(owner);
+  const lockedTarget=!accountActive(owner)||owner.role==='officer';
   v.innerHTML=`<h2>${target===uid?'My Schedule':esc(person)+' — schedule'}</h2>
     <p>Choose a section, then click its day and time. Click the same cell again to remove it.</p>
     <p class="muted">Your approved schedule stays unchanged until an administrator approves a new one for the next Monday. Times are Philippine time (24-hour).</p>
@@ -381,7 +384,7 @@ async function teacherAdmin(filter='current'){
  if(me.role!=='admin'||profileLocked)return;
  const lifecycleReady=await getDocFromServer(doc(db,'accountManagement','v33')).then(()=>true,()=>false);
  const teachers=(await all(collection(db,'teachers'))).sort((a,b)=>(a.name||a.id).localeCompare(b.name||b.id)),targetYear=year;
- v.innerHTML='<h2>Teacher accounts</h2><p>Manage access without deleting school records. Deactivated and archived accounts cannot score or submit their own timetables. Pending accounts still require approval.</p>'+(!lifecycleReady?'<p class="notice" role="alert">Account access controls are unavailable. Publish the v3.3 Firestore rules and reload before deactivating, archiving or restoring accounts.</p>':'')+'<section class="panel"><h3>Add or edit teacher</h3><label>Firebase UID<input id="teacherId" placeholder="Full User UID"></label><label>Name<input id="teacherName" maxlength="100"></label><label>Email (profile and schedule imports)<input id="teacherEmail" type="email"></label><p class="muted">Editing the profile email does not change the Firebase sign-in email.</p><label>Advisory<select id="teacherAdvisory">'+sectionOptions('',true)+'</select></label><button class="go" id="saveTeacher">Save teacher profile</button></section><div class="toolbar"><label>Find teacher<input id="teacherSearch" type="search" placeholder="Name, email or UID"></label><label>Account filter<select id="teacherFilter"><option value="current">Current (not archived)</option><option value="active">Active teachers</option><option value="pending">Pending approval</option><option value="inactive">Deactivated</option><option value="archived">Archived</option><option value="all">All accounts</option></select></label></div><p id="msg" role="status" aria-live="polite"></p><div id="teacherList" class="requests"></div>';
+ v.innerHTML='<h2>Teacher accounts</h2><p>Manage access without deleting school records. Deactivated and archived accounts cannot score or submit their own timetables. Pending accounts still require approval.</p>'+(!lifecycleReady?'<p class="notice" role="alert">Account access controls are unavailable. Publish the current Firestore rules and reload before deactivating, archiving or restoring accounts.</p>':'')+'<section class="panel"><h3>Add or edit teacher</h3><label>Firebase UID<input id="teacherId" placeholder="Full User UID"></label><label>Name<input id="teacherName" maxlength="100"></label><label>Email (profile and schedule imports)<input id="teacherEmail" type="email"></label><p class="muted">Editing the profile email does not change the Firebase sign-in email.</p><label>Advisory<select id="teacherAdvisory">'+sectionOptions('',true)+'</select></label><button class="go" id="saveTeacher">Save teacher profile</button></section><div class="toolbar"><label>Find teacher<input id="teacherSearch" type="search" placeholder="Name, email or UID"></label><label>Account filter<select id="teacherFilter"><option value="current">Current (not archived)</option><option value="active">Active teachers</option><option value="pending">Pending approval</option><option value="inactive">Deactivated</option><option value="archived">Archived</option><option value="all">All accounts</option></select></label></div><p id="msg" role="status" aria-live="polite"></p><div id="teacherList" class="requests"></div>';
  $('teacherFilter').value=filter;
  const tell=s=>{$('msg').textContent=s};
  function edit(t){$('teacherId').value=t.id;$('teacherName').value=t.name||'';$('teacherEmail').value=t.email||'';$('teacherAdvisory').value=currentAdvisory(t)||((t.role==='pending'&&sections.includes(t.requestedAdvisory))?t.requestedAdvisory:'');$('teacherName').focus()}
@@ -393,9 +396,9 @@ async function teacherAdmin(filter='current'){
    return f==='all'||(f==='current'&&state!=='archived')||(f==='pending'&&state==='active'&&t.role==='pending')||(f==='active'&&state==='active'&&t.role==='teacher')||((f==='archived'||f==='inactive')&&state===f);
   });
   $('teacherList').innerHTML=list.map(t=>{
-   const state=accountState(t),managed=t.id!==uid&&['teacher','pending'].includes(t.role),active=accountActive(t);
+   const state=accountState(t),managed=t.id!==uid&&['teacher','pending','officer'].includes(t.role),active=accountActive(t);
    const controls=btn('edit',t,'Edit profile')
-    +(managed&&active&&t.role==='pending'?btn('approve',t,'Approve account','class="go"'):'')
+    +(managed&&active&&t.role==='pending'?btn('approve',t,'Approve account','class="go"')+btn('officer',t,'Approve as SSLG officer'):'')
     +(managed&&active&&t.email?btn('reset',t,'Send password-reset email','data-online-write'):'')
     +(lifecycleReady&&managed&&state==='active'?btn('inactive',t,'Deactivate','data-online-write'):'')
     +(lifecycleReady&&managed&&['active','inactive'].includes(state)?btn('archive',t,'Archive','data-online-write'):'')
@@ -432,10 +435,21 @@ async function teacherAdmin(filter='current'){
    b.disabled=true;
    try{
     const snap=await getDoc(doc(db,'teachers',t.id)),fresh=snap.data();
-    if(!snap.exists()||!accountActive(fresh)||fresh.email!==t.email||!['pending','teacher'].includes(fresh.role))throw Error('Account or email changed. Refresh first.');
+    if(!snap.exists()||!accountActive(fresh)||fresh.email!==t.email||!['pending','teacher','officer'].includes(fresh.role))throw Error('Account or email changed. Refresh first.');
     await reset(auth,t.email);
     tell('Reset requested. If this email is registered, the teacher should check their inbox and spam folder.');
    }catch(e){tell('Reset request failed: '+e.message)}finally{b.disabled=false}
+  });
+  $('teacherList').querySelectorAll('[data-teacher-officer]').forEach(b=>b.onclick=async()=>{
+   const t=teachers.find(t=>t.id===b.dataset.teacherOfficer);
+   if(!confirm('Approve '+t.name+' as a restricted SSLG assessor? Verify their identity and responsible section first.'))return;
+   b.disabled=true;try{await assertYear(targetYear);await runTransaction(db,async tx=>{
+    const ref=doc(db,'teachers',t.id),snap=await tx.get(ref),old=snap.data();
+    if(old?.role!=='pending'||!accountActive(old))throw Error('Account status changed. Refresh.');
+    const advisory=old.advisories?.[targetYear]??old.requestedAdvisory??'';
+    if(advisory&&!sections.includes(advisory))throw Error('Select a valid responsible section.');
+    tx.set(ref,{...old,role:'officer',advisories:{...(old.advisories||{}),[targetYear]:advisory}});
+   });await teacherAdmin($('teacherFilter').value);tell('Restricted assessor approved. Assign only eligible non-classroom duties.')}catch(e){tell(e.message);b.disabled=false}
   });
   $('teacherList').querySelectorAll('[data-teacher-approve]').forEach(b=>b.onclick=async()=>{
    const t=teachers.find(t=>t.id===b.dataset.teacherApprove);if(!confirm('Approve '+t.name+' as a teacher? Verify their identity and advisory assignment first.'))return;

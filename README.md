@@ -1,6 +1,42 @@
-# LRNHS Cleanest Classroom — Teacher Account Management (v3.3)
+# LRNHS Project TIKAS — An SSLG Initiative
+
+**Teknolohiya, Integridad, Kalinisan, Asal at Sipag** — Digital School Monitoring, Assessment and Recognition System. Reliable Assessment. Digital Innovation. School Excellence.
 
 GitHub Pages hosts the existing Firebase web application. Existing Firebase project, authentication accounts, teacher profiles, scores, and schedules are preserved. No production data migration is performed automatically.
+
+
+## Project TIKAS review and activation
+
+This upgrade is additive: it retains all existing Firebase configuration, authentication UIDs, teacher profiles, sections, teaching schedules, legacy score records and published legacy rubrics. No data migration, paid backend, new project, or automatic production deployment is required. The existing GitHub Pages URL and PWA installation identity remain unchanged.
+
+### Administrator workflow
+
+1. In **School setup**, confirm the real school year, active sections, class periods, teachers' annual advisory assignments (explicitly set a blank advisory if none), and approved timetables. Timetables still recur until revised. Approve SSLG assessors separately from teachers; SSLG accounts cannot score classrooms, read other assessors' records, or view private teacher/schedule collections. Assign their responsible section during approval.
+2. In **Assessment policy**, enter the approved classroom, nook/area and discipline rubrics. Each supports 1–6 criteria, five criterion-specific descriptors, whole or half-point ratings, 5- or 10-point conversion interval and optional N/A. Weights are integer percentages summing to 100. Enter official Model Class component weights; there is deliberately no prefilled official policy. Save a draft, validate/preview, and publish only after the school approves the criteria. Publishing first activates the daily workflow for that school year and blocks old per-period score creation; old records remain visible under Legacy results. Later publications affect newly prepared weeks only.
+3. In **Assignments → Manage areas**, create nooks, offices and other spaces with their category, responsible person and eligibility for the Most Maintained Nook award. Other areas are still assessed and tabulated.
+4. Choose a week and prepare it. The plan freezes the policy and target roster. Assign each section/day only to an eligible scheduled non-adviser teacher. The chosen teaching period is the scoring window (with the existing ten-minute grace). For attendance, discipline and areas, choose an authorized teacher/admin/SSLG officer and time. An officer or teacher may have multiple non-classroom duties. Remember recurring selections, then **Apply recurring assignments** or **Prepare next 4 weeks from recurring assignments**. Templates persist until changed; an administrator must prepare future weeks (no background server or scheduled paid functions). Existing duties are not overwritten by the recurrence action. Review gaps, including invalidated slots after timetable changes; use replacement only before a submission. Calendar closure/suspension days are omitted from awards and blocked for scoring. On Saturday choose the next Monday rather than the finished week.
+5. Attendance counts can be entered through the quick form or pasted in bulk from a CSV/Excel sheet by the admin assigned to those attendance duties, during the assigned window. The import validates and previews section IDs and aggregate enrolled/present/late counts. It never imports learner names. Submissions are individual immutable writes and the importer reports partial success.
+6. Review daily monitoring, general/by-section and per-assessor tabulations (day/week/month, or historical school year), XLSX exports, and print views. Use the **Recognition** page to review the five weekly awards. Incomplete required school days are ineligible; no missing score is converted to zero. Once the week ends (Saturday Manila time) and the administrator confirms the review, publish a locked recognition record and print individual certificates for winners. The recognition view for ordinary users exposes only published award summaries, not private scoring data.
+
+### Teacher/SSLG workflow
+
+Open **My assessments**. The dashboard shows assigned, upcoming, ready, submitted and missed duties; use Refresh to update in-app notifications. It does not send background push notifications (no trusted push backend configured). Tap a rating; there are no default ratings. Half points use adjacent descriptions. Enter learners present, counts not wearing uniform/ID, and any exemptions; confirm observed counts, including zeros. Submit once. A classroom assessment and unique assessor/day lock are written atomically. Rules bind each assessment to the authenticated assigned assessor, current school year, Manila date, time window, approved schedule, advisory/area exclusion, and immutable weekly rubric. A submitted assessment cannot be edited or deleted through the app.
+
+### Scoring and award method (review before activation)
+
+- With interval 10, ratings 1, 1.5, 2, ..., 5 convert to 60, 65, 70, ..., 100 percent. Interval 5 is an optional narrower scale. A weighted mean uses applicable criteria only; rating 0 is internal N/A, never a zero score. All N/A is rejected.
+- Cleanliness, nook and discipline use their rubric percentages. Uniform and ID: 100 × (present − exempt − noncompliant) / (present − exempt). Attendance: present / enrolled × 100. Punctuality: (present − late) / present × 100. A zero denominator is missing, not automatically 100%. Weekly component values are equal daily averages, not pooled counts. Confirm this method with the school.
+- Awards: Most Maintained Classroom (cleanliness), Most Maintained Nook (eligible area rubric), Model Class (configured weighted components), Best in Attendance (attendance), Most Disciplined Class (discipline).
+- Compare full-precision percentages, then comparable criterion/component groups in descending weight order, then lowest daily score. Equal-weight groups use their mean. If criterion applicability or rubric differs, leave the tied primary result joint rather than use an incomparable tie-break. Unresolved ties are joint winners and require review before publication.
+- Official recognition is administrator-reviewed and client-calculated from immutable raw records. Rules prevent non-admin publication/changes; they do not recompute a cross-document award ranking. School administrators remain trusted for published policies, dates, assignments and awards.
+
+### Deployment gate
+
+Review the draft pull request, then test in an isolated emulator with simulated weekday timestamps and real device browser smoke test. Back up the current rules. Publish the exact updated Firestore rules in the existing project before merging the website (old rules deny new collections). Do not activate the assessment policy until the school's actual rubrics, section/area roster, coverage and assessor assignments are ready. Keep the prior main commit and rules as rollback references; after policy activation do not revert only the web app, because the old score write path is intentionally blocked. Existing data is never deleted by this upgrade. Spark plan quotas still apply; preparation uses client-side writes, and reporting loads the relevant selected dates. No separate Firebase project or billing activation is required.
+
+Run `npm test` for models, mocked DOM and PWA regression tests; run `npm run test:rules` against an isolated Firestore emulator (set `FIRESTORE_EMULATOR_HOST`). On a weekend, prior legacy live-clock success cases are skipped; the deterministic test route uses the actual validation function with a simulated school-hour request clock. Do not deploy test-only rules.
+
+## Previous functionality and reference documentation
 
 ## Install the mobile app (PWA)
 

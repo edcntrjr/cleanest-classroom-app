@@ -48,7 +48,7 @@ test('service worker caches only offline notice, isolates scope and leaves all d
  let fails=false;
  const fallback=new Response('offline');
  const ctx={URL,Request,Response,self:{registration:{scope},addEventListener:(type,fn)=>listeners[type]=fn},
-  caches:{open:async()=>({add:async r=>added.push(r.url),match:async()=>fallback}),keys:async()=>['unrelated-cache','lrnhs-cleanest-classroom-offline-old','lrnhs-cleanest-classroom-offline-v3.3.0'],delete:async key=>removed.push(key)},
+  caches:{open:async()=>({add:async r=>added.push(r.url),match:async()=>fallback}),keys:async()=>['unrelated-cache','lrnhs-cleanest-classroom-offline-old','lrnhs-cleanest-classroom-offline-tikas-1'],delete:async key=>removed.push(key)},
   fetch:async(req,opts)=>{calls.push([req.url,opts.cache]);if(fails)throw Error('offline');return new Response('live')}};
  vm.runInNewContext(read('sw.js'),ctx);
  let promise;listeners.install({waitUntil:p=>promise=p});await promise;assert.deepEqual(added,[scope+'offline.html']);
