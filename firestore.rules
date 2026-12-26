@@ -338,9 +338,22 @@ service cloud.firestore {
         && (!('activeFrom' in s) || when >= s.activeFrom)
         && (!('activeUntil' in s) || when < s.activeUntil);
     }
+    function coveragePath(y) { return /databases/$(db)/documents/tikasCoverage/$(y); }
+    function validCoverage(n) { return n is int && n >= 1 && n <= 100; }
+    function coverageFor(y) { return exists(coveragePath(y)) ? get(coveragePath(y)).data.minimum : 80; }
+    match /tikasCoverage/{y} {
+      allow read: if admin();
+      allow create,update: if admin() && y == activeYear() && y != 'legacy'
+        && exact(request.resource.data,['minimum','updatedAt','updatedBy'])
+        && validCoverage(request.resource.data.minimum)
+        && request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
+    }
     match /tikasWeeks/{id} {
       allow read: if tikasUser();
-      allow create: if admin() && exact(request.resource.data,['year','start','policy','sections','areas','nookTargets','createdAt','createdBy'])
+      allow create: if admin() && (exact(request.resource.data,['year','start','policy','sections','areas','nookTargets','createdAt','createdBy'])
+        || (exact(request.resource.data,['year','start','policy','sections','areas','nookTargets','createdAt','createdBy','minimumCoverage'])
+          && validCoverage(request.resource.data.minimumCoverage)
+          && request.resource.data.minimumCoverage == coverageFor(activeYear())))
         && request.resource.data.year == activeYear() && tikasEnabled(activeYear())
         && request.resource.data.start is timestamp && localMidnight(request.resource.data.start)
         && (request.resource.data.start+duration.value(8,'h')).dayOfWeek() == 1
@@ -353,24 +366,71 @@ service cloud.firestore {
         && request.resource.data.nookTargets is list && request.resource.data.nookTargets.size() <= 200
         && request.resource.data.areas.keys().hasAll(request.resource.data.nookTargets)
         && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time;
+      // A prepared future week may adopt the current threshold before its first day.
+      allow update: if admin() && resource.data.year == activeYear() && request.time < resource.data.start
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['minimumCoverage'])
+        && validCoverage(request.resource.data.minimumCoverage)
+        && request.resource.data.minimumCoverage == coverageFor(activeYear());
+    }
+    function dutyAdmin() { return signedIn() && dutyAdminProfile(me()); }
+    function dutyAdminProfile(p) { return p.role == 'admin' && p.get('accountStatus','active') == 'active'; }
+    function dutyExpired(d) { return request.time >= d.date+duration.value(d.end+11,'m'); }
+    function replacementPath(id,teacher) { return /databases/$(db)/documents/tikasMissedReplacements/$(id+'_'+teacher); }
+    function replacementRecorded(id,old) {
+      let p = replacementPath(id,old.teacher);
+      return getAfter(p).data.at == request.time;
     }
     function validDuty(id,d) {
       let w = get(tikasWeek(d.week)).data;
       return exact(d,['year','date','week','kind','target','teacher','slot','start','end','policy'])
-        && d.year == activeYear() && tikasEnabled(d.year) && kind(d.kind)
+        && d.year == get(yearPath()).data.activeYear && get(tikasSetting(d.year)).data.enabled == true && kind(d.kind)
         && safeKey(d.target) && safeKey(d.teacher) && safeKey(d.week) && safeKey(d.policy)
         && d.date is timestamp && localMidnight(d.date) && schoolDay(d.date)
         && d.date+duration.value(1,'d') > request.time
+        && !isClosed(d.year,d.date)
         && id == d.year+'_'+datePart(d.date)+'_'+d.kind+'_'+d.target
         && w.year == d.year && w.policy == d.policy && d.date >= w.start && d.date < w.start+duration.value(5,'d')
         && (d.kind == 'nook' ? d.target in w.areas : d.target in w.sections)
-        && within(d.start,1430) && within(d.end,1430) && d.start < d.end
+        && within(d.start,1430) && within(d.end,1430) && d.start < d.end && !dutyExpired(d)
         && personEligible(d) && (d.kind == 'classroom' ? safeKey(d.slot) && eligibleSlot(d,d.date+duration.value(d.start,'m')) : d.slot == '');
     }
     match /tikasDuties/{id} {
       allow read: if tikasUser() && (admin() || resource.data.teacher == request.auth.uid);
-      allow create,update: if admin() && !exists(tikasScore(id)) && validDuty(id,request.resource.data);
-      allow delete: if admin() && !exists(tikasScore(id)) && resource.data.date+duration.value(1,'d') > request.time;
+      allow create: if dutyAdmin() && !exists(tikasScore(id)) && validDuty(id,request.resource.data);
+      allow update: if dutyAdmin() && !exists(tikasScore(id)) && validDuty(id,request.resource.data)
+        && (!dutyExpired(resource.data) || (request.resource.data.teacher != resource.data.teacher && replacementRecorded(id,resource.data)));
+      allow delete: if dutyAdmin() && !exists(tikasScore(id)) && !dutyExpired(resource.data);
+    }
+    match /tikasMissedReplacements/{id} {
+      allow read: if admin();
+      allow create: if dutyAdmin() && exact(request.resource.data,['duty','year','week','date','kind','target','teacher','replacement','at','by'])
+        && validReplacement(id,request.resource.data);
+    }
+    function validReplacement(id,r) {
+      let old = get(tikasDuty(r.duty)).data;
+      let next = getAfter(tikasDuty(r.duty)).data;
+      return id == r.duty+'_'+old.teacher && r.teacher == old.teacher
+        && r.year == old.year && r.week == old.week && r.date == old.date && r.kind == old.kind && r.target == old.target
+        && dutyExpired(old) && !exists(tikasScore(r.duty)) && !isClosed(old.year,old.date)
+        && next.teacher != old.teacher && next.teacher == r.replacement && !dutyExpired(next)
+        && r.at == request.time && r.by == request.auth.uid;
+    }
+    match /tikasMissing/{id} {
+      allow read: if admin();
+      allow create: if admin() && exact(request.resource.data,['year','week','date','kind','target','reason','approvedAt','approvedBy'])
+        && validMissing(id,request.resource.data);
+    }
+    function validMissing(id,m) {
+      let w = get(tikasWeek(m.week)).data;
+      return m.year == w.year && kind(m.kind) && safeKey(m.target)
+        && m.date is timestamp && localMidnight(m.date) && schoolDay(m.date)
+        && m.date >= w.start && m.date < w.start+duration.value(5,'d')
+        && id == m.year+'_'+datePart(m.date)+'_'+m.kind+'_'+m.target
+        && (m.kind == 'nook' ? m.target in w.areas : m.target in w.sections)
+        && request.time >= m.date+duration.value(1,'d')
+        && !isClosed(m.year,m.date) && !exists(tikasScore(id))
+        && !exists(/databases/$(db)/documents/tikasRecognition/$(m.week))
+        && textValue(m.reason,240) && m.approvedAt == request.time && m.approvedBy == request.auth.uid;
     }
     match /tikasTemplates/{id} {
       allow read: if admin();
