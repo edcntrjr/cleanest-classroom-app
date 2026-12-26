@@ -4,6 +4,12 @@ const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStar
 const active=p=>p&&['teacher','admin','officer'].includes(p.role)&&(p.accountStatus??'active')==='active';
 const blank=()=>({name:'',weight:100,na:false,descriptions:['','','','','']});
 const initial=()=>({classroom:{step:1,interval:10,criteria:[blank()]},nook:{step:1,interval:10,criteria:[blank()]},discipline:{step:1,interval:10,criteria:[blank()]},weights:Object.fromEntries(COMPONENTS.map(k=>[k,0]))});
+export async function buildExcelWorkbook(sheets){
+ const XLSX=await import('./vendor/xlsx.js');
+ const book=XLSX.utils.book_new();
+ for(const [name,rr] of sheets)XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(rr.map(r=>r.map(csvSafe))),name);
+ return {XLSX,book};
+}
 export function createTikas(api){
  const {db,v,doc,collection,query,where,getDoc,getDocFromServer,getDocs,setDoc,runTransaction,writeBatch,serverTimestamp,Timestamp,esc,nav,context,legacyScore}=api;
  const $=id=>document.getElementById(id), ref=(c,id)=>doc(db,c,id);
@@ -15,7 +21,7 @@ export function createTikas(api){
  const options=(a,selected='')=>a.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===selected?'selected':'')+'>'+esc(x.name)+'</option>').join('');
  const show=(h,html)=>{v.innerHTML='<div class="tikas-page"><h2>'+esc(h)+'</h2>'+html+'<p id="tkMsg" role="status" aria-live="polite"></p></div>';nav()};
  const msg=s=>{if($('tkMsg'))$('tkMsg').textContent=s};
- const bind=(id,fn)=>{$(id).onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await fn()}catch(err){console.error(err);msg(err.message||'Unable to complete the operation.')}finally{b.disabled=false}}};
+ const bind=(id,fn)=>{$(id).onclick=async e=>{const b=e.currentTarget;b.disabled=true;msg('');try{await fn()}catch(err){console.error(err);msg(err.message||'Unable to complete the operation.')}finally{b.disabled=false}}};
  const weekId=(y,ms)=>y+'_'+ruleDate(weekStart(ms));
  const dateInput=(id,ms)=>'<input id="'+id+'" type="date" value="'+dateKey(ms)+'">';
  const asTargets=m=>Object.entries(m||{}).map(([id,name])=>({id,name}));
@@ -176,8 +182,8 @@ export function createTikas(api){
   bind('tkPrint',async()=>window.print());bind('tkExcel',async()=>exportExcel('TIKAS-tabulations.xlsx',[['General',[headers,...reportRows]],['Per assessor',[summaryHeaders,...summary]],['By section or area',[targetHeaders,...targetSummary]]]));
  }
  async function exportExcel(name,sheets){
-  if(!window.XLSX){await new Promise((res,rej)=>{const s=document.createElement('script');s.src='./vendor/xlsx.js';s.onload=res;s.onerror=rej;document.head.append(s)})}
-  const book=window.XLSX.utils.book_new();for(const [name,rr] of sheets)window.XLSX.utils.book_append_sheet(book,window.XLSX.utils.aoa_to_sheet(rr.map(r=>r.map(csvSafe))),name);window.XLSX.writeFile(book,name);
+  const {XLSX,book}=await buildExcelWorkbook(sheets);
+  XLSX.writeFile(book,name);
  }
  async function recognition(selected=Date.now(),targetYear=state().year){
   const {uid,me,years}=state(),year=targetYear,start=weekStart(selected),id=weekId(year,start);

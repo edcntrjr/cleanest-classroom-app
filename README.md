@@ -36,6 +36,12 @@ Review the draft pull request, then test in an isolated emulator with simulated 
 
 Run `npm test` for models, mocked DOM and PWA regression tests; run `npm run test:rules` against an isolated Firestore emulator (set `FIRESTORE_EMULATOR_HOST`). On a weekend, prior legacy live-clock success cases are skipped; the deterministic test route uses the actual validation function with a simulated school-hour request clock. Do not deploy test-only rules.
 
+### Isolated PR review checkpoint (26 December 2026)
+
+- Browser smoke test: Chromium at 1280×900, 390×844 and 360×800; synthetic accounts and records in local Auth/Firestore emulators only. No production Firebase configuration or data was loaded into this preview. The preview simulated Monday 28 December, 08:00 Manila time for app scoring; its test-only clock override must never be deployed.
+- Verified rubric publication, daily assignment eligibility and recurring preparation, CSV attendance submission, teacher/officer scoring, general and per-assessor tabulations, XLSX download, premature recognition publication rejection, completed synthetic historical-week publication of all five awards, recognition XLSX and certificate generation, teacher read-only recognition, and pending/inactive account restrictions. Mobile screens fit the test viewports; wide tabulation tables scroll within their containers.
+- Fixed stale asynchronous action feedback and the Excel export's ES-module loading. Added regression tests, including actual XLSX serialization and formula-like text escaping. Unit/model/DOM/PWA tests: 29 passed. Exact-rules suite: 13 passed, 2 legacy real-clock success cases skipped on Saturday; the deterministic rubric clock test passed. Real iOS/Android installation, a real school-week pilot, and school approval of official criteria still require review.
+
 ## Previous functionality and reference documentation
 
 ## Install the mobile app (PWA)
