@@ -1,10 +1,10 @@
 {
   "name": "cleanest-classroom-app",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/schedule.test.mjs tests/school.test.mjs tests/rubric.test.mjs tests/ui.test.mjs",
+    "test": "node --test tests/schedule.test.mjs tests/school.test.mjs tests/rubric.test.mjs tests/ui.test.mjs tests/pwa.test.mjs",
     "test:rules": "node --test --test-concurrency=1 tests/rules.test.mjs tests/rubric-clock.test.mjs",
     "test:emulator": "firebase emulators:exec --only firestore --project demo-cleanest-classroom \"npm run test:rules\""
   },
