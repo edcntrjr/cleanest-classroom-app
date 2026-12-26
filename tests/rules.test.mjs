@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs';
+import assert from "node:assert/strict";
 import {before,after,test} from 'node:test';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
 import {doc,getDoc,setDoc,updateDoc,deleteDoc,serverTimestamp,Timestamp,collection,getDocs,query,where,writeBatch} from 'firebase/firestore';
@@ -165,4 +166,63 @@ test('rubric publication enforces future Monday, immutable active identity and a
  rollover.set(doc(d,'rubricSettings','2027-2028'),{...payload,nextId:'newVersion'});
  await assertSucceeds(rollover.commit());
  await assertFails(setDoc(pointer,payload)); // inactive year's rubric is frozen
+});
+test('account lifecycle: secure admin-only transition, protected administrator, retained profiles, same-session revocation and restore',async()=>{
+ const a=db(teacher),d=db(admin),b=db(other),p=doc(d,'teachers',teacher),own=doc(a,'teachers',teacher);
+ const change=status=>({accountStatus:status,accountStatusAt:serverTimestamp(),accountStatusBy:admin});
+ // Production rollout capability works only for admins and never writes data.
+ await assertSucceeds(getDoc(doc(d,'accountManagement','v33')));
+ await assertFails(getDoc(doc(a,'accountManagement','v33')));
+ await assertFails(setDoc(doc(d,'accountManagement','v33'),{ready:true}));
+ // Current account still works before changing it.
+ const y='2027-2028',request=doc(a,'scheduleRequests',y+'_'+teacher);
+ await assertSucceeds(setDoc(request,{...req(),year:y}));
+ await assertSucceeds(getDoc(doc(a,'schedule','active')));
+ await assertFails(updateDoc(own,change('inactive')));
+ await assertFails(updateDoc(doc(b,'teachers',teacher),change('archived')));
+ await assertFails(updateDoc(p,{accountStatus:'inactive'})); // no audit
+ await assertFails(updateDoc(p,{...change('inactive'),name:'Changed in same lifecycle write'}));
+ await assertFails(updateDoc(p,{...change('inactive'),accountStatusBy:teacher}));
+ await assertFails(updateDoc(p,{...change('inactive'),accountStatusAt:Timestamp.fromMillis(0)}));
+ await assertFails(updateDoc(p,change('unknown')));
+ await assertFails(updateDoc(doc(d,'teachers',admin),change('archived')));
+ await assertFails(updateDoc(doc(d,'teachers',admin),{role:'teacher'}));
+ await assertFails(deleteDoc(p));await assertFails(deleteDoc(doc(d,'teachers',admin)));
+ await assertSucceeds(updateDoc(p,change('inactive')));
+ const blocked=await assertSucceeds(getDoc(own));assert.equal(blocked.data().accountStatus,'inactive');
+ await assertFails(getDoc(request));await assertFails(setDoc(request,{...req(),year:y}));
+ await assertFails(getDoc(doc(a,'schedule','active')));
+ await assertFails(getDoc(doc(a,'schoolSettings','main')));
+ await assertFails(getDoc(doc(a,'sections','onyx')));
+ await assertFails(getDoc(doc(a,'schoolYears',y)));
+ await assertFails(getDoc(doc(a,'rubrics','custom')));
+ await assertFails(setDoc(doc(a,'scores',key('active')),score()));
+ await assertFails(updateDoc(own,change('active')));
+ await assertFails(setDoc(p,{name:'Recreated',role:'teacher',advisory:''})); // cannot erase status
+ await assertSucceeds(updateDoc(p,{name:'Teacher updated while locked'}));
+ await assertSucceeds(getDoc(doc(d,'schedule','active')));
+ await assertFails(setDoc(doc(d,'schedule','new-locked'),base));
+ await assertFails(updateDoc(doc(d,'schedule','active'),{start:10}));
+ await assertSucceeds(updateDoc(doc(d,'schedule','active'),{activeUntil:Timestamp.fromMillis(nextMonday())}));
+ await assertSucceeds(updateDoc(p,change('archived')));
+ await assertFails(updateDoc(p,change('inactive')));
+ await assertFails(getDoc(request));
+ await assertSucceeds(updateDoc(p,change('active')));
+ await assertSucceeds(getDoc(request));
+ await assertSucceeds(setDoc(request,{...req(),year:y}));
+ await assertSucceeds(getDoc(doc(a,'schedule','active')));
+});
+test('archived pending teachers stay pending on restoration; registration cannot forge lifecycle',async()=>{
+ const d=db(admin),email='pending@example.com',a=env.authenticatedContext('pending-v33',{email,email_verified:true}).firestore(),ref=doc(d,'teachers','pending-v33');
+ const data={name:'Pending',role:'pending',email,advisory:'',requestedAdvisory:'',createdAt:serverTimestamp()};
+ const status=accountStatus=>({accountStatus,accountStatusAt:serverTimestamp(),accountStatusBy:admin});
+ await assertFails(setDoc(doc(a,'teachers','pending-v33'),{...data,accountStatus:'active'}));
+ await assertSucceeds(setDoc(doc(a,'teachers','pending-v33'),data));
+ await assertSucceeds(updateDoc(ref,status('archived')));
+ await assertFails(updateDoc(ref,{role:'teacher'}));
+ await assertFails(setDoc(doc(a,'scheduleRequests','2027-2028_pending-v33'),{...req('pending-v33'),year:'2027-2028'}));
+ await assertSucceeds(updateDoc(ref,status('active')));
+ const restored=await getDoc(ref);assert.equal(restored.data().role,'pending');assert.equal(restored.data().accountStatus,'active');
+ await assertSucceeds(updateDoc(ref,{role:'teacher'}));
+ await assertFails(setDoc(doc(d,'teachers','forged-status'),{name:'Forged',role:'teacher',accountStatus:'inactive'}));
 });

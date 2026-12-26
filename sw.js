@@ -1,7 +1,7 @@
 // Only the public offline notice is stored; never cache the app shell,
 // Firebase requests, scores, profiles, authentication or other school sites.
 const PREFIX = 'lrnhs-cleanest-classroom-offline-';
-const CACHE = PREFIX + 'v3.2.0';
+const CACHE = PREFIX + 'v3.3.0';
 const OFFLINE = new URL('./offline.html', self.registration.scope).href;
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache =>

@@ -11,11 +11,11 @@ nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}nav button{width:auto
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import{getAuth,signInWithEmailAndPassword as signIn,sendPasswordResetEmail as reset,onAuthStateChanged,signOut,createUserWithEmailAndPassword,sendEmailVerification}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import{getFirestore,doc,getDoc,getDocs,setDoc,collection,query,where,serverTimestamp,Timestamp,runTransaction,writeBatch}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import{getFirestore,doc,getDoc,getDocFromServer,getDocs,onSnapshot,setDoc,collection,query,where,serverTimestamp,Timestamp,runTransaction,writeBatch}from"https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import{config}from"./config.js";
 import{MAX_CRITERIA,MAX_POINTS,defaultRubric,validateRubric,rubricIdAt,validateRatings,scorePercent,scoreRubric}from"./rubric-model.js";
 import{sections as legacySections}from"./sections.js";
-import{LEGACY,validYear,requestKey,recordYear,sectionKey,normalize,displaySection,validateSection,parseDelimited,parseTime,parseScheduleRows}from"./school-model.js";
+import{LEGACY,validYear,requestKey,recordYear,sectionKey,normalize,displaySection,validateSection,parseDelimited,parseTime,parseScheduleRows,accountState,accountActive,accountLabel,canChangeAccount}from"./school-model.js";
 import{DAYS,DEFAULT_ROWS,MAX_SLOTS,timeLabel,slotKey,validateSlots,activeAt,mondayStart,nextMonday,gridRows,toggleSlot}from"./schedule-model.js";
 const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app),v=document.getElementById('v');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -25,6 +25,7 @@ const all=async q=>(await getDocs(q)).docs.map(d=>({id:d.id,...d.data()}));
 const now=()=>{const t=new Date(Date.now()+288e5);return{y:t.getUTCFullYear(),m:t.getUTCMonth()+1,d:t.getUTCDate(),w:t.getUTCDay()||7,min:t.getUTCHours()*60+t.getUTCMinutes()}};
 const mins=s=>{const[h,m]=s.split(':');return h*60+ +m};
 let me,uid,year=LEGACY,master=[],years=[],sections=legacySections.slice(),periodRows=DEFAULT_ROWS.slice();
+let profileLocked=false, stopProfileWatch=()=>{}, authEpoch=0;
 const sectionOptions=(selected='',empty=false)=> (empty?'<option value="">No advisory section</option>':'')+sections.map(id=>'<option value="'+esc(id)+'" '+(id===selected?'selected':'')+'>'+esc(sectionName(id))+'</option>').join('');
 const sectionName=id=>master.find(s=>s.id===id)?displaySection(master.find(s=>s.id===id)):id;
 const slotName=s=>s.sectionId?sectionName(s.sectionId):sectionName(s.section);
@@ -43,19 +44,37 @@ async function assertYear(expected){
  if((snap.exists()?snap.data().activeYear:LEGACY)!==expected)throw Error('School year changed. Reload this page.');
 }
 
-const safe=fn=>async()=>{try{await fn()}catch(e){console.error(e);v.innerHTML='<p role="alert">Unable to load this page. Check your connection and permissions.</p>';if(me)nav();else login()}};
+const safe=fn=>async()=>{if(profileLocked)return lockedHome();try{await fn()}catch(e){if(profileLocked)return lockedHome();console.error(e);v.innerHTML='<p role="alert">Unable to load this page. Check your connection and permissions.</p>';if(me)nav();else login()}};
 const ownSchedule=id=>all(query(collection(db,'schedule'),where('teacher','==',id)));
 const dateLabel=ms=>new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium'}).format(ms);
 
 
+function lockedHome(){
+ profileLocked=true;
+ $('accountContext').textContent='School account locked';
+ v.innerHTML='<h2>Account access paused</h2><p>Your school account is deactivated, archived or unavailable. Contact your administrator. You cannot score or submit timetables until access is restored.</p><button id="refreshRole">Check account status</button><button id="out">Log out</button>';
+ $('refreshRole').onclick=()=>location.reload();$('out').onclick=()=>signOut(auth);
+}
+function observeProfile(id,epoch){
+ stopProfileWatch();
+ stopProfileWatch=onSnapshot(doc(db,'teachers',id),snap=>{
+   if(epoch!==authEpoch||uid!==id)return;
+   if(!snap.exists()||!accountActive(snap.data())){me=snap.exists()?snap.data():null;lockedHome()}
+   // A locked session must explicitly refresh or log in again after restoration.
+ },error=>{if(epoch===authEpoch&&uid===id&&error.code==='permission-denied')lockedHome()});
+}
 onAuthStateChanged(auth,async u=>{
+  const epoch=++authEpoch;stopProfileWatch();stopProfileWatch=()=>{};profileLocked=false;
   if(!u){me=null;uid=null;$('accountContext').textContent='';return login()}
   uid=u.uid;me=null;
   try{
-    const s=await getDoc(doc(db,'teachers',uid));
-    if(!s.exists()){await loadContext();return registration(u)}
-    me=s.data();await loadContext();safe(me.role==='pending'?pendingHome:score)();
-  }catch(e){v.innerHTML='<p role="alert">Could not load your profile. Check connection and permissions.</p><button id="logoutMissing">Log out</button>';$('logoutMissing').onclick=()=>signOut(auth)}
+    const s=await getDoc(doc(db,'teachers',uid));if(epoch!==authEpoch)return;
+    if(!s.exists()){await loadContext();if(epoch===authEpoch)return registration(u);return}
+    me=s.data();observeProfile(u.uid,epoch);
+    if(!accountActive(me))return lockedHome();
+    await loadContext();if(epoch!==authEpoch||profileLocked)return;
+    safe(me.role==='pending'?pendingHome:score)();
+  }catch(e){if(epoch!==authEpoch)return;if(profileLocked)return lockedHome();v.innerHTML='<p role="alert">Could not load your profile. Check connection and permissions.</p><button id="logoutMissing">Log out</button>';$('logoutMissing').onclick=()=>signOut(auth)}
 });
 function login(){
   v.innerHTML='<input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button class="go" id="in">Log in</button><button id="fg">Forgot password</button><button id="createAccount">Create teacher account</button><p id="msg"></p>';
@@ -75,13 +94,14 @@ function registration(user){
  }
  v.innerHTML='<h2>Teacher profile</h2><label>Full name<input id="name" maxlength="100"></label><label>Requested advisory section<select id="advisory">'+sectionOptions('',true)+'</select></label><button class="go" id="register">Submit profile</button><button id="out">Log out</button><p id="msg" role="status"></p>';
  $('out').onclick=()=>signOut(auth);
- $('register').onclick=async()=>{const b=$('register');b.disabled=true;try{const name=$('name').value.trim();if(!name)throw Error('Enter your full name.');const payload={name,email:user.email,role:'pending',advisory:'',requestedAdvisory:$('advisory').value,createdAt:serverTimestamp()};await setDoc(doc(db,'teachers',user.uid),payload);me=payload;await loadContext();pendingHome()}catch(e){$('msg').textContent=e.message;b.disabled=false}};
+ $('register').onclick=async()=>{const b=$('register');b.disabled=true;try{const name=$('name').value.trim();if(!name)throw Error('Enter your full name.');const payload={name,email:user.email,role:'pending',advisory:'',requestedAdvisory:$('advisory').value,createdAt:serverTimestamp()};await setDoc(doc(db,'teachers',user.uid),payload);me=payload;observeProfile(user.uid,authEpoch);await loadContext();if(!profileLocked)pendingHome()}catch(e){$('msg').textContent=e.message;b.disabled=false}};
 }
 function pendingHome(){
  v.innerHTML='<h2>Account awaiting approval</h2><p>Your administrator must approve your teacher profile before you can score. You may submit your timetable now.</p><button class="go" id="pendingSchedule">Set my schedule</button><button id="refreshRole">Refresh account status</button>';
  $('pendingSchedule').onclick=safe(()=>editSchedule(uid));$('refreshRole').onclick=()=>location.reload();nav();
 }
 function nav(){
+  if(profileLocked)return lockedHome();
   const bar=document.createElement('nav');bar.setAttribute('aria-label','Main navigation');
   const items=me.role==='pending'?[['My Schedule',()=>editSchedule(uid)],['Account status',pendingHome]]:[['Score',score],['My Schedule',()=>editSchedule(uid)],...(me.role==='admin'?[['Results',results],['Schedules',monitor],['School setup',setup],['Preview',scoringPreview]]:[])];
   items.push(['Log out',()=>signOut(auth)]);
@@ -166,10 +186,13 @@ async function editSchedule(target){
   const prior=allExisting.filter(s=>recordYear(s)===previousYear);
   const priorDate=Math.max(0,...prior.map(s=>s.activeFrom?.toMillis()||0));
   const priorSlots=prior.filter(s=>activeAt(s,priorDate)).map(s=>({day:s.day,start:s.start,end:s.end,section:s.sectionId||master.find(m=>displaySection(m)===s.section||m.name===s.section)?.id||s.section}));
-  const person=target===uid?me.name:(await getDoc(doc(db,'teachers',target))).data()?.name||target;
+  const owner=target===uid?me:(await getDoc(doc(db,'teachers',target))).data();
+  const person=owner?.name||target;
+  const lockedTarget=!accountActive(owner);
   v.innerHTML=`<h2>${target===uid?'My Schedule':esc(person)+' — schedule'}</h2>
     <p>Choose a section, then click its day and time. Click the same cell again to remove it.</p>
     <p class="muted">Your approved schedule stays unchanged until an administrator approves a new one for the next Monday. Times are Philippine time (24-hour).</p>
+    ${lockedTarget?'<p class="notice">This account is locked. As admin you may submit an empty timetable for next Monday to retire future periods; no new periods may be approved.</p>':''}
     <p id="draftState">${draft?.status==='pending'?'Pending admin approval':draft?.status==='approved'?'Last request approved for '+dateLabel(draft.effectiveFrom.toMillis()):'No pending request'}</p>
     <label>Section<select id="sectionPick">${sectionOptions()}</select></label>
     <p class="mobile-grid-hint">Swipe the timetable sideways to see all five days.</p><div class="gridwrap" tabindex="0" role="region" aria-label="Weekly timetable, scroll horizontally"><table id="weekGrid"></table></div>
@@ -204,7 +227,15 @@ async function editSchedule(target){
     try{
       const clean=validateSlots(slots,sections);
       if(!clean.length&&!confirm('Submit an empty timetable? If approved, no classes will be scheduled next week.'))return;
-      await assertYear(targetYear);await setDoc(doc(db,'scheduleRequests',requestKey(targetYear,target)),requestData(target,clean,targetYear));
+      if(lockedTarget&&clean.length)throw Error('Clear the draft first. Locked accounts may only receive an empty timetable.');
+      if(me.role==='admin'&&target!==uid){
+       await runTransaction(db,async tx=>{
+        const ownerSnap=await tx.get(doc(db,'teachers',target)),setting=await tx.get(doc(db,'schoolSettings','main'));
+        if((setting.exists()?setting.data().activeYear:LEGACY)!==targetYear)throw Error('School year changed.');
+        if(!ownerSnap.exists()||(!accountActive(ownerSnap.data())&&clean.length))throw Error('Account is locked. Clear the timetable first.');
+        tx.set(doc(db,'scheduleRequests',requestKey(targetYear,target)),requestData(target,clean,targetYear));
+       });
+      }else{await assertYear(targetYear);await setDoc(doc(db,'scheduleRequests',requestKey(targetYear,target)),requestData(target,clean,targetYear));}
       dirty=false;render();$('draftState').textContent='Pending admin approval';msg('Schedule submitted. Current scoring is unchanged.');
     }catch(e){msg(e.message||'Schedule not saved.')}finally{button.disabled=false}
   };
@@ -219,7 +250,7 @@ async function monitor(){
   const [teachers,allRequests,allSchedule]=await Promise.all([all(collection(db,'teachers')),all(collection(db,'scheduleRequests')),all(collection(db,'schedule'))]);
   const requests=allRequests.filter(scope),schedule=allSchedule.filter(scope);
   const next=nextMonday(),current=Date.now();
-  v.innerHTML='<h2>Teacher schedules</h2><p>Review requests before approval. Approved changes take effect '+dateLabel(next)+'.</p><label>Filter by teacher<select id="filterTeacher"><option value="">All teachers</option>'+teachers.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')+'</select></label><label>Filter by section<select id="filterSection"><option value="">All sections</option>'+sectionOptions()+'</select></label><div id="monitorRows" class="requests"></div><p id="approvalMsg" role="status"></p>';
+  v.innerHTML='<h2>Teacher schedules</h2><p>Review requests before approval. Approved changes take effect '+dateLabel(next)+'.</p><label>Filter by teacher<select id="filterTeacher"><option value="">All teachers</option>'+teachers.map(t=>`<option value="${esc(t.id)}">${esc(t.name)} — ${esc(accountLabel(t))}</option>`).join('')+'</select></label><label>Filter by section<select id="filterSection"><option value="">All sections</option>'+sectionOptions()+'</select></label><div id="monitorRows" class="requests"></div><p id="approvalMsg" role="status"></p>';
   const draw=()=>{
     const teacher=$('filterTeacher').value,section=$('filterSection').value;
     const upcomingAll=schedule.filter(s=>activeAt(s,next));
@@ -230,8 +261,9 @@ async function monitor(){
       if(d?.status==='pending'){try{proposed=validateSlots(d.slots,sections)}catch(e){error=e.message}}
       const overlap=conflicts(proposed.map(s=>({...s,teacher:t.id})));
       if(section&&![...live,...upcoming,...proposed].some(s=>sectionKey(s)===section))return '';
-      return `<section class="panel"><h3>${esc(t.name||t.id)}</h3><p>${t.role==='pending'?'Account pending · ':''}${live.length} current periods · ${upcoming.length} next week · ${d?.status==='pending'?'Pending request':d?.status==='approved'?'Request approved':'No request'}</p><details><summary>Current and next week</summary><h4>Current</h4>${scheduleList(live)}<h4>Next week</h4>${scheduleList(upcoming)}</details>
-      ${d?.status==='pending'?'<h4>Proposed timetable</h4>'+(error?'<p role="alert">'+esc(error)+'</p>':scheduleList(proposed)+(overlap.length?'<p role="alert">Warning: '+overlap.length+' proposed period(s) overlap another teacher’s approved classroom schedule. Verify before approving.</p>':''))+'<button class="go" data-approve="'+esc(t.id)+'" '+(error||t.role==='pending'?'disabled':'')+'>Approve for '+dateLabel(next)+'</button>':''}
+      return `<section class="panel"><h3>${esc(t.name||t.id)}</h3><p>${esc(accountLabel(t))} · ${live.length} current periods · ${upcoming.length} next week · ${d?.status==='pending'?'Pending request':d?.status==='approved'?'Request approved':'No request'}</p><details><summary>Current and next week</summary><h4>Current</h4>${scheduleList(live)}<h4>Next week</h4>${scheduleList(upcoming)}</details>
+      ${!accountActive(t)?'<p class="notice">Access locked. Retire or reassign future periods to avoid missing scores.</p>':''}
+      ${d?.status==='pending'?'<h4>Proposed timetable</h4>' +(error?'<p role="alert">'+esc(error)+'</p>':scheduleList(proposed)+(overlap.length?'<p role="alert">Warning: '+overlap.length+' proposed period(s) overlap another teacher’s approved classroom schedule. Verify before approving.</p>':''))+'<button class="go" data-approve="'+esc(t.id)+'" '+(error||(accountActive(t)?t.role==='pending':proposed.length>0)?'disabled':'')+'>Approve for '+dateLabel(next)+'</button>':''}
       <button data-edit="${esc(t.id)}">Edit / submit timetable</button></section>`;
     });
     $('monitorRows').innerHTML=list.join('')||'<p>No matching teachers.</p>';
@@ -255,8 +287,9 @@ async function approveSchedule(expected){
     if(!p||p.status!=='pending'||p.teacher!==id||!p.submittedAt.isEqual(expected.submittedAt))throw Error('Request changed. Refresh and review again.');
     const slots=validateSlots(p.slots,sections);
     const teacher=await tx.get(doc(db,'teachers',id));
-    if(!teacher.exists()||!['teacher','admin'].includes(teacher.data().role))throw Error('Approve the teacher account first.');
-    if(targetYear!==LEGACY&&!Object.hasOwn(teacher.data().advisories||{},targetYear))throw Error('Set this teacher’s advisory (or No advisory section) in School setup for this school year before approving.');
+    if(!teacher.exists()||(accountActive(teacher.data())&&!['teacher','admin'].includes(teacher.data().role)))throw Error('Approve the teacher account first.');
+    if(!accountActive(teacher.data())&&slots.length)throw Error('Account is locked. Only an empty timetable may be approved.');
+    if(slots.length&&targetYear!==LEGACY&&!Object.hasOwn(teacher.data().advisories||{},targetYear))throw Error('Set this teacher’s advisory (or No advisory section) in School setup for this school year before approving.');
     const settings=await tx.get(doc(db,'schoolSettings','main'));
     if((settings.exists()?settings.data().activeYear:LEGACY)!==targetYear)throw Error('School year changed. Reload.');
     const records=targetYear===LEGACY?[]:await Promise.all([...new Set(slots.map(s=>s.section))].map(id=>tx.get(doc(db,'sections',id))));
@@ -344,23 +377,85 @@ async function sectionAdmin(){
  $('sectionImportSave').onclick=async()=>{if(!preview||!confirm('Add '+preview.length+' new sections?'))return;const b=$('sectionImportSave');b.disabled=true;try{const fresh=await all(collection(db,'sections')),batch=writeBatch(db);for(const s of preview){const clean=validateSection(s.name,s.grade,fresh);fresh.push(clean);batch.set(doc(collection(db,'sections')),{...clean,archived:false})}await batch.commit();await loadContext();await sectionAdmin();$('msg').textContent='Sections imported.'}catch(e){$('sectionImportResult').textContent=e.message;b.disabled=false}};
  draw();nav();
 }
-async function teacherAdmin(){
- if(me.role!=='admin')return;
- const teachers=await all(collection(db,'teachers')),targetYear=year;
- v.innerHTML='<h2>Teacher accounts</h2><p>Approve self-registered teachers, or create a profile for an account already added in Firebase Authentication. Advisory assignment is specific to the active school year.</p><section class="panel"><h3>Add or edit teacher</h3><label>Firebase UID<input id="teacherId" placeholder="Full User UID"></label><label>Name<input id="teacherName" maxlength="100"></label><label>Email (for schedule imports)<input id="teacherEmail" type="email"></label><label>Advisory<select id="teacherAdvisory">'+sectionOptions('',true)+'</select></label><button class="go" id="saveTeacher">Save teacher profile</button></section><div id="teacherList">'+teachers.map(t=>'<div class="panel"><b>'+esc(t.name||t.id)+'</b> · '+esc(t.role)+'<p>'+esc(t.email||'No email saved')+'<br>Advisory: '+esc(currentAdvisory(t)?sectionName(currentAdvisory(t)):(targetYear!==LEGACY&&!Object.hasOwn(t.advisories||{},targetYear)?'Not configured for this year':'None'))+(t.role==='pending'?'<br>Requested advisory: '+esc(t.requestedAdvisory?sectionName(t.requestedAdvisory):'None'):'')+'</p><button data-teacher-edit="'+esc(t.id)+'">Edit profile</button>'+(t.role==='pending'?'<button class="go" data-teacher-approve="'+esc(t.id)+'">Approve account</button>':'')+'</div>').join('')+'</div><p id="msg" role="status"></p>';
+async function teacherAdmin(filter='current'){
+ if(me.role!=='admin'||profileLocked)return;
+ const lifecycleReady=await getDocFromServer(doc(db,'accountManagement','v33')).then(()=>true,()=>false);
+ const teachers=(await all(collection(db,'teachers'))).sort((a,b)=>(a.name||a.id).localeCompare(b.name||b.id)),targetYear=year;
+ v.innerHTML='<h2>Teacher accounts</h2><p>Manage access without deleting school records. Deactivated and archived accounts cannot score or submit their own timetables. Pending accounts still require approval.</p>'+(!lifecycleReady?'<p class="notice" role="alert">Account access controls are unavailable. Publish the v3.3 Firestore rules and reload before deactivating, archiving or restoring accounts.</p>':'')+'<section class="panel"><h3>Add or edit teacher</h3><label>Firebase UID<input id="teacherId" placeholder="Full User UID"></label><label>Name<input id="teacherName" maxlength="100"></label><label>Email (profile and schedule imports)<input id="teacherEmail" type="email"></label><p class="muted">Editing the profile email does not change the Firebase sign-in email.</p><label>Advisory<select id="teacherAdvisory">'+sectionOptions('',true)+'</select></label><button class="go" id="saveTeacher">Save teacher profile</button></section><div class="toolbar"><label>Find teacher<input id="teacherSearch" type="search" placeholder="Name, email or UID"></label><label>Account filter<select id="teacherFilter"><option value="current">Current (not archived)</option><option value="active">Active teachers</option><option value="pending">Pending approval</option><option value="inactive">Deactivated</option><option value="archived">Archived</option><option value="all">All accounts</option></select></label></div><p id="msg" role="status" aria-live="polite"></p><div id="teacherList" class="requests"></div>';
+ $('teacherFilter').value=filter;
+ const tell=s=>{$('msg').textContent=s};
  function edit(t){$('teacherId').value=t.id;$('teacherName').value=t.name||'';$('teacherEmail').value=t.email||'';$('teacherAdvisory').value=currentAdvisory(t)||((t.role==='pending'&&sections.includes(t.requestedAdvisory))?t.requestedAdvisory:'');$('teacherName').focus()}
- $('teacherList').querySelectorAll('[data-teacher-edit]').forEach(b=>b.onclick=()=>edit(teachers.find(t=>t.id===b.dataset.teacherEdit)));
+ const btn=(kind,t,label,extra='')=>'<button '+extra+' data-teacher-'+kind+'="'+esc(t.id)+'">'+label+'</button>';
+ const draw=()=>{
+  const f=$('teacherFilter').value,q=normalize($('teacherSearch').value);
+  const list=teachers.filter(t=>{
+   const state=accountState(t);if(q&&!normalize([t.name,t.email,t.id].join(' ')).includes(q))return false;
+   return f==='all'||(f==='current'&&state!=='archived')||(f==='pending'&&state==='active'&&t.role==='pending')||(f==='active'&&state==='active'&&t.role==='teacher')||((f==='archived'||f==='inactive')&&state===f);
+  });
+  $('teacherList').innerHTML=list.map(t=>{
+   const state=accountState(t),managed=t.id!==uid&&['teacher','pending'].includes(t.role),active=accountActive(t);
+   const controls=btn('edit',t,'Edit profile')
+    +(managed&&active&&t.role==='pending'?btn('approve',t,'Approve account','class="go"'):'')
+    +(managed&&active&&t.email?btn('reset',t,'Send password-reset email','data-online-write'):'')
+    +(lifecycleReady&&managed&&state==='active'?btn('inactive',t,'Deactivate','data-online-write'):'')
+    +(lifecycleReady&&managed&&['active','inactive'].includes(state)?btn('archive',t,'Archive','data-online-write'):'')
+    +(lifecycleReady&&managed&&['inactive','archived'].includes(state)?btn('restore',t,state==='archived'?'Restore account':'Reactivate','data-online-write'):'');
+   return '<section class="panel account-card"><div class="account-title"><b>'+esc(t.name||t.id)+'</b><span class="account-tag" data-state="'+esc(state)+'">'+esc(accountLabel(t))+'</span></div><p>'+esc(t.email||'No email saved')+'<br>Advisory: '+esc(currentAdvisory(t)?sectionName(currentAdvisory(t)):(targetYear!==LEGACY&&!Object.hasOwn(t.advisories||{},targetYear)?'Not configured for this year':'None'))+(t.role==='pending'?'<br>Requested advisory: '+esc(t.requestedAdvisory?sectionName(t.requestedAdvisory):'None'):'')+'</p>'
+    +(t.accountStatusAt?.toMillis?'<p class="muted">Access status changed '+dateLabel(t.accountStatusAt.toMillis())+'</p>':'')
+    +(managed&&!active?'<p class="notice">School access is locked. Review Schedules to clear or reassign future periods; existing history is retained.</p>':'')
+    +(t.role==='admin'?'<p class="muted">Administrator access is protected.</p>':'')
+    +'<details><summary>Firebase UID / account details</summary><p class="muted">'+esc(t.id)+'</p>'+(managed&&state==='archived'?'<p>To permanently remove an unused Firebase login, verify this exact UID and email in Firebase Authentication first. Keep the archived profile; removing an Authentication login is irreversible. Only the project administrator can do this.</p><a href="https://console.firebase.google.com/project/cleanest-classroom-app/authentication/users" target="_blank" rel="noopener noreferrer">Open Firebase Authentication</a>':'')+'</details><div class="toolbar account-actions">'+controls+'</div></section>';
+  }).join('')||'<p>No matching accounts.</p>';
+  $('teacherList').querySelectorAll('[data-teacher-edit]').forEach(b=>b.onclick=()=>edit(teachers.find(t=>t.id===b.dataset.teacherEdit)));
+  for(const [kind,next] of [['inactive','inactive'],['archive','archived'],['restore','active']]){
+   $('teacherList').querySelectorAll('[data-teacher-'+kind+']').forEach(b=>b.onclick=async()=>{
+    const t=teachers.find(t=>t.id===b.getAttribute('data-teacher-'+kind));
+    if(!canChangeAccount(t,t.id,uid,next))return tell('This account cannot be changed.');
+    const message=next==='active'?'Restore app access for '+t.name+'? Review their timetable first. A previously pending teacher will still require approval.':(next==='archived'?'Archive ':'Deactivate ')+t.name+'? Access is blocked immediately; scores and timetable records remain. Clear or reassign future periods under Schedules.';
+    if(!confirm(message))return;
+    b.disabled=true;
+    try{
+     await getDocFromServer(doc(db,'accountManagement','v33'));
+     await runTransaction(db,async tx=>{
+      const ref=doc(db,'teachers',t.id),snap=await tx.get(ref),old=snap.data();
+      if(!snap.exists()||accountState(old)!==accountState(t)||!canChangeAccount(old,t.id,uid,next))throw Error('Account changed. Refresh and review again.');
+      tx.update(ref,{accountStatus:next,accountStatusAt:serverTimestamp(),accountStatusBy:uid});
+     });
+     const keep=$('teacherFilter').value;await teacherAdmin(keep);
+     tell(next==='active'?'App access restored. If Firebase Authentication was separately disabled, enable the login there.':next==='archived'?'Account archived. School records and scores were preserved.':'Account deactivated. School access is blocked; review future timetable assignments.');
+    }catch(e){tell(e.message||'Unable to update account.');b.disabled=false}
+   });
+  }
+  $('teacherList').querySelectorAll('[data-teacher-reset]').forEach(b=>b.onclick=async()=>{
+   const t=teachers.find(t=>t.id===b.dataset.teacherReset);
+   if(!confirm('Request a password-reset email for '+t.email+'? Confirm this is the teacher’s Firebase sign-in email.'))return;
+   b.disabled=true;
+   try{
+    const snap=await getDoc(doc(db,'teachers',t.id)),fresh=snap.data();
+    if(!snap.exists()||!accountActive(fresh)||fresh.email!==t.email||!['pending','teacher'].includes(fresh.role))throw Error('Account or email changed. Refresh first.');
+    await reset(auth,t.email);
+    tell('Reset requested. If this email is registered, the teacher should check their inbox and spam folder.');
+   }catch(e){tell('Reset request failed: '+e.message)}finally{b.disabled=false}
+  });
+  $('teacherList').querySelectorAll('[data-teacher-approve]').forEach(b=>b.onclick=async()=>{
+   const t=teachers.find(t=>t.id===b.dataset.teacherApprove);if(!confirm('Approve '+t.name+' as a teacher? Verify their identity and advisory assignment first.'))return;
+   b.disabled=true;try{await assertYear(targetYear);await runTransaction(db,async tx=>{
+    const ref=doc(db,'teachers',t.id),snap=await tx.get(ref),old=snap.data();if(old?.role!=='pending'||!accountActive(old))throw Error('Account status changed. Refresh.');
+    const advisory=targetYear===LEGACY?(old.advisory||old.requestedAdvisory||''):(old.advisories?.[targetYear]??old.requestedAdvisory??'');
+    if(advisory&&!sections.includes(advisory))throw Error('Requested advisory is not active. Edit the profile first.');
+    tx.set(ref,{...old,role:'teacher',advisory:targetYear===LEGACY?advisory:old.advisory||'',...(targetYear===LEGACY?{}:{advisories:{...(old.advisories||{}),[targetYear]:advisory}})});
+   });await teacherAdmin($('teacherFilter').value);tell('Teacher account approved. Timetable approval is separate.')}catch(e){tell(e.message);b.disabled=false}
+  });
+ };
+ $('teacherSearch').oninput=draw;$('teacherFilter').onchange=draw;
  $('saveTeacher').onclick=async()=>{const b=$('saveTeacher');b.disabled=true;try{
   await assertYear(targetYear);const id=$('teacherId').value.trim(),name=$('teacherName').value.trim(),email=$('teacherEmail').value.trim(),advisory=$('teacherAdvisory').value;
   if(!id||id.includes('/')||!name||name.length>100||(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))throw Error('Enter a valid UID, name and optional email.');
   if(advisory&&!sections.includes(advisory))throw Error('Select a valid section.');
   await runTransaction(db,async tx=>{const ref=doc(db,'teachers',id),snap=await tx.get(ref),old=snap.exists()?snap.data():{};tx.set(ref,{...old,name,...(email?{email}:{}),role:old.role||'teacher',advisory:targetYear===LEGACY?advisory:old.advisory||'',...(targetYear===LEGACY?{}:{advisories:{...(old.advisories||{}),[targetYear]:advisory}})})});
-  await teacherAdmin();$('msg').textContent='Profile saved. Pending accounts still need approval.';
- }catch(e){$('msg').textContent=e.message;b.disabled=false}};
- $('teacherList').querySelectorAll('[data-teacher-approve]').forEach(b=>b.onclick=async()=>{
-  const t=teachers.find(t=>t.id===b.dataset.teacherApprove);if(!confirm('Approve '+t.name+' as a teacher? Verify their identity and advisory assignment first.'))return;
-  b.disabled=true;try{await assertYear(targetYear);await runTransaction(db,async tx=>{const ref=doc(db,'teachers',t.id),snap=await tx.get(ref),old=snap.data();if(old?.role!=='pending')throw Error('Account status changed. Refresh.');const advisory=targetYear===LEGACY?(old.advisory||old.requestedAdvisory||''):(old.advisories?.[targetYear]??old.requestedAdvisory??'');if(advisory&&!sections.includes(advisory))throw Error('Requested advisory is not active. Edit the profile first.');tx.set(ref,{...old,role:'teacher',advisory:targetYear===LEGACY?advisory:old.advisory||'',...(targetYear===LEGACY?{}:{advisories:{...(old.advisories||{}),[targetYear]:advisory}})})});await teacherAdmin();$('msg').textContent='Teacher account approved. Timetable approval is separate.'}catch(e){$('msg').textContent=e.message;b.disabled=false}
- });nav();
+  await teacherAdmin($('teacherFilter').value);tell('Profile saved. Account access status is unchanged.');
+ }catch(e){tell(e.message);b.disabled=false}};
+ draw();nav();
 }
 async function scheduleImport(){
  if(me.role!=='admin')return;
@@ -391,6 +486,8 @@ async function scheduleImport(){
    await runTransaction(db,async tx=>{
     const refs=p.groups.map(g=>doc(db,'scheduleRequests',requestKey(targetYear,g.teacher)));
     const old=await Promise.all(refs.map(ref=>tx.get(ref)));
+    const owners=await Promise.all(p.groups.map(g=>tx.get(doc(db,'teachers',g.teacher))));
+    if(owners.some(r=>!r.exists()||!accountActive(r.data())))throw Error('A teacher account is now locked. Validate again.');
     const setting=await tx.get(doc(db,'schoolSettings','main'));if((setting.exists()?setting.data().activeYear:LEGACY)!==targetYear)throw Error('School year changed.');
     for(let i=0;i<old.length;i++){const expected=p.snapshot.get(refs[i].id),actual=old[i].data();if(!!expected!==old[i].exists()||(expected&&(!actual.submittedAt?.isEqual(expected.submittedAt)||actual.status!==expected.status)))throw Error('A teacher request changed since preview. Validate again.')}
     for(let i=0;i<refs.length;i++)tx.set(refs[i],requestData(p.groups[i].teacher,p.groups[i].slots,targetYear));

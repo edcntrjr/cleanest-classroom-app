@@ -39,3 +39,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
  input,select,textarea{font-size:16px;min-width:0;max-width:100%}
 }
 @media(display-mode:standalone){body{padding-top:max(12px,env(safe-area-inset-top))}}
+.account-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.account-tag{font-size:.85rem;font-weight:600;padding:3px 9px;border:1px solid #8887;border-radius:999px}
+.account-tag[data-state=active]{border-color:#398d57}
+.account-tag[data-state=inactive],.account-tag[data-state=archived]{border-color:#b36b14}
+.account-actions{margin-top:8px}
+.account-actions button{min-height:44px}

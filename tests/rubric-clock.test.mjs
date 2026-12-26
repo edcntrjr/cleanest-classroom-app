@@ -5,7 +5,7 @@
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {doc,setDoc,deleteDoc,Timestamp} from 'firebase/firestore';
+import {doc,setDoc,updateDoc,deleteDoc,Timestamp,serverTimestamp} from 'firebase/firestore';
 import {defaultRubric} from '../rubric-model.js';
 test('actual rules functions authorize only correct rubric and rating bounds on both sides of Monday',async()=>{
  const source=readFileSync('firestore.rules','utf8');
@@ -22,11 +22,12 @@ test('actual rules functions authorize only correct rubric and rating bounds on 
   await env.withSecurityRulesDisabled(async ctx=>{
    const d=ctx.firestore(),base={teacher:'teacher',section:'Grade 8 – Onyx',sectionId:'onyx',year:'2026-2027',counted:true,start:470,end:490};
    await setDoc(doc(d,'teachers','teacher'),{name:'Teacher',role:'teacher',advisory:''});
+   await setDoc(doc(d,'teachers','admin'),{name:'Admin',role:'admin',advisory:''});
    await setDoc(doc(d,'schoolSettings','main'),{activeYear:'2026-2027'});
    await setDoc(doc(d,'rubrics','custom'),custom);
    await setDoc(doc(d,'rubricSettings','2026-2027'),{currentId:'',nextId:'custom',switchAt:Timestamp.fromDate(new Date('2026-12-27T16:00:00Z'))});
    await setDoc(doc(d,'schedule','fri'),{...base,day:5});
-   for(const slot of ['mon','mon2','mon3','mon4','mon5'])await setDoc(doc(d,'schedule',slot),{...base,day:1});
+   for(const slot of ['mon','mon2','mon3','mon4','mon5','mon6'])await setDoc(doc(d,'schedule',slot),{...base,day:1});
   });
   const d=env.authenticatedContext('teacher').firestore(),base={section:'Grade 8 – Onyx',sectionId:'onyx',year:'2026-2027',teacher:'teacher',counted:true};
   const fri={...base,slot:'fri',at:Timestamp.fromDate(new Date('2026-12-25T00:00:00Z')),v:[4,4,4,4,4,0,0]};
@@ -51,6 +52,17 @@ test('actual rules functions authorize only correct rubric and rating bounds on 
   await assertSucceeds(setDoc(doc(d,'_testAfter','2026-12-28_mon3'),max));
   await assertFails(setDoc(doc(d,'_testAfter','2026-12-28_mon4'),{...max,slot:'mon4',sectionId:'wrong'}));
   await assertFails(setDoc(doc(d,'_testAfter','2026-12-28_mon4'),{...max,slot:'mon4',counted:false}));
+  const adminDb=env.authenticatedContext('admin').firestore(),profile=doc(adminDb,'teachers','teacher');
+  const state=accountStatus=>({accountStatus,accountStatusAt:serverTimestamp(),accountStatusBy:'admin'});
+  // Same authenticated client, exact otherwise valid 12-criterion score.
+  const lockedScore={...max,slot:'mon5'};
+  await assertSucceeds(updateDoc(profile,state('inactive')));
+  await assertFails(setDoc(doc(d,'_testAfter','2026-12-28_mon5'),lockedScore));
+  await assertSucceeds(updateDoc(profile,state('archived')));
+  await assertFails(setDoc(doc(d,'_testAfter','2026-12-28_mon5'),lockedScore));
+  await assertSucceeds(updateDoc(profile,state('active')));
+  await assertSucceeds(setDoc(doc(d,'_testAfter','2026-12-28_mon5'),lockedScore));
+
   await env.withSecurityRulesDisabled(async ctx=>{
    const adminDb=ctx.firestore();
    await deleteDoc(doc(adminDb,'schoolSettings','main'));
