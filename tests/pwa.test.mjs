@@ -35,10 +35,10 @@ test('manual install instructions, standalone hide, native install prompt',async
 });
 test('offline status blocks score and mutation clicks, not preview or logout; restores online',()=>{
  const a=setup();const {d}=a;
- d.getElementById('v').innerHTML='<button data-online-write id="send">Submit score</button><button id="saveGrid">Save</button><button id="preview">Preview</button><button id="out">Log out</button>';
+ d.getElementById('v').innerHTML='<button data-online-write id="send">Submit score</button><button id="saveGrid">Save</button><button data-online-write id="archiveAccount">Archive</button><button id="preview">Preview</button><button id="out">Log out</button>';
  let clicks=0;d.querySelectorAll('#v button').forEach(b=>b.onclick=()=>clicks++);
  a.setOnline(false);assert.equal(d.getElementById('connection').textContent,'Offline');assert.equal(d.getElementById('pwaOffline').hidden,false);
- d.getElementById('send').click();d.getElementById('saveGrid').click();assert.equal(clicks,0);
+ d.getElementById('send').click();d.getElementById('saveGrid').click();d.getElementById('archiveAccount').click();assert.equal(clicks,0);
  d.getElementById('preview').click();d.getElementById('out').click();assert.equal(clicks,2);
  a.setOnline(true);assert.equal(d.getElementById('pwaOffline').hidden,true);d.getElementById('send').click();assert.equal(clicks,3);a.dom.window.close();
 });
@@ -48,7 +48,7 @@ test('service worker caches only offline notice, isolates scope and leaves all d
  let fails=false;
  const fallback=new Response('offline');
  const ctx={URL,Request,Response,self:{registration:{scope},addEventListener:(type,fn)=>listeners[type]=fn},
-  caches:{open:async()=>({add:async r=>added.push(r.url),match:async()=>fallback}),keys:async()=>['unrelated-cache','lrnhs-cleanest-classroom-offline-old','lrnhs-cleanest-classroom-offline-v3.2.0'],delete:async key=>removed.push(key)},
+  caches:{open:async()=>({add:async r=>added.push(r.url),match:async()=>fallback}),keys:async()=>['unrelated-cache','lrnhs-cleanest-classroom-offline-old','lrnhs-cleanest-classroom-offline-v3.3.0'],delete:async key=>removed.push(key)},
   fetch:async(req,opts)=>{calls.push([req.url,opts.cache]);if(fails)throw Error('offline');return new Response('live')}};
  vm.runInNewContext(read('sw.js'),ctx);
  let promise;listeners.install({waitUntil:p=>promise=p});await promise;assert.deepEqual(added,[scope+'offline.html']);

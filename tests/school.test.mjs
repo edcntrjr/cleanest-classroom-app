@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {validYear,requestKey,recordYear,validateSection,parseDelimited,parseTime,parseScheduleRows} from '../school-model.js';
-const teachers=[{id:'uid1',email:'test@example.com'}], sections=[{id:'onyx',name:'Onyx',grade:'8',archived:false},{id:'old',name:'Old',grade:'8',archived:true}];
+import {validYear,requestKey,recordYear,validateSection,parseDelimited,parseTime,parseScheduleRows,accountState,accountActive,canChangeAccount} from '../school-model.js';
+const teachers=[{id:'uid1',email:'test@example.com',role:'teacher'}], sections=[{id:'onyx',name:'Onyx',grade:'8',archived:false},{id:'old',name:'Old',grade:'8',archived:true}];
 test('school year keys separate legacy and annual requests',()=>{
  assert.equal(validYear('2026-2027'),true);assert.equal(validYear('2026-2028'),false);
  assert.equal(requestKey('legacy','abc'),'abc');assert.notEqual(requestKey('2026-2027','abc'),requestKey('2027-2028','abc'));assert.equal(recordYear({}),'legacy');
@@ -27,4 +27,23 @@ test('Excel XLSX library reads real workbook times without network',async()=>{
  const book=XLSX.utils.book_new(),sheet=XLSX.utils.aoa_to_sheet([['Teacher','Section','Day','Start','End'],['uid1','onyx','Mon',0.3125,0.3541666666667]]);
  XLSX.utils.book_append_sheet(book,sheet,'Schedule');const bytes=XLSX.write(book,{type:'array',bookType:'xlsx'});
  const parsed=XLSX.read(bytes,{type:'array'});const rows=XLSX.utils.sheet_to_json(parsed.Sheets.Schedule,{header:1,raw:true});const v=parseScheduleRows(rows,teachers,sections);assert.deepEqual(v.errors,[]);assert.equal(v.groups[0].slots[0].start,450);assert.equal(v.groups[0].slots[0].end,510);
+});
+
+test('account status defaults to active, invalid states fail closed and administrators are protected',()=>{
+ const legacy={role:'teacher'},pending={role:'pending'},archived={role:'teacher',accountStatus:'archived'};
+ assert.equal(accountState(legacy),'active');assert.equal(accountActive(legacy),true);
+ assert.equal(accountActive(pending),true);assert.equal(accountActive(archived),false);
+ for(const state of ['inactive',null,'bogus'])assert.equal(accountActive({...legacy,accountStatus:state}),false);
+ assert.equal(canChangeAccount(legacy,'teacher','admin','inactive'),true);
+ assert.equal(canChangeAccount(archived,'teacher','admin','active'),true);
+ assert.equal(canChangeAccount(archived,'teacher','admin','inactive'),false);
+ assert.equal(canChangeAccount({role:'admin'},'admin2','admin','archived'),false);
+ assert.equal(canChangeAccount(legacy,'teacher','teacher','inactive'),false);
+});
+test('schedule import refuses archived or deactivated teachers',()=>{
+ const rows=parseDelimited('Teacher,Section,Day,Start,End\nuid1,onyx,Mon,07:30,08:30');
+ for(const accountStatus of ['inactive','archived','bad']){
+  const r=parseScheduleRows(rows,[{...teachers[0],accountStatus}],sections);
+  assert.equal(r.groups.length,0);assert.match(r.errors[0],/account is deactivated/);
+ }
 });

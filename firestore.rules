@@ -5,9 +5,34 @@ service cloud.firestore {
     function profilePath() { return /databases/$(db)/documents/teachers/$(request.auth.uid); }
     function hasProfile() { return signedIn() && exists(profilePath()); }
     function me() { return get(profilePath()).data; }
-    function registered() { return hasProfile() && me().role in ['pending','teacher','admin']; }
-    function staff() { return hasProfile() && me().role in ['teacher','admin']; }
-    function admin() { return hasProfile() && me().role == 'admin'; }
+    // Profiles created before v3.3 have no accountStatus and remain active.
+    function profileActive() { return me().get('accountStatus','active') == 'active'; }
+    function registered() { return hasProfile() && profileActive() && me().role in ['pending','teacher','admin']; }
+    function staff() { return hasProfile() && profileActive() && me().role in ['teacher','admin']; }
+    function admin() { return hasProfile() && profileActive() && me().role == 'admin'; }
+    // Unregistered, signed-in users still need the section list to register.
+    function canReadSetup() { return signedIn() && (!hasProfile() || registered()); }
+    function lifecycleFields() { return ['accountStatus','accountStatusAt','accountStatusBy']; }
+    function validProfileCreate() {
+      return request.resource.data.role in ['pending','teacher','admin']
+        && !request.resource.data.keys().hasAny(lifecycleFields());
+    }
+    function regularProfileUpdate() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(lifecycleFields())
+        && (request.resource.data.role == resource.data.role
+          || (resource.data.role == 'pending' && request.resource.data.role == 'teacher'
+            && resource.data.get('accountStatus','active') == 'active'));
+    }
+    function lifecycleUpdate(id) {
+      let old = resource.data.get('accountStatus','active');
+      let next = request.resource.data.accountStatus;
+      return id != request.auth.uid && resource.data.role in ['teacher','pending']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(lifecycleFields())
+        && old in ['active','inactive','archived'] && next in ['active','inactive','archived']
+        && old != next && (next != 'inactive' || old == 'active')
+        && request.resource.data.accountStatusAt == request.time
+        && request.resource.data.accountStatusBy == request.auth.uid;
+    }
     function yearPath() { return /databases/$(db)/documents/schoolSettings/main; }
     function activeYear() { return exists(yearPath()) ? get(yearPath()).data.activeYear : 'legacy'; }
     function ownRequestId() {
@@ -89,7 +114,7 @@ service cloud.firestore {
       allow delete: if admin() && y == activeYear();
     }
     match /schoolSettings/{id} {
-      allow read: if signedIn();
+      allow read: if canReadSetup();
       allow create, update: if admin() && id == 'main'
         && request.resource.data.keys().hasOnly(['activeYear'])
         && request.resource.data.activeYear is string
@@ -100,13 +125,13 @@ service cloud.firestore {
         && request.resource.data.rows.size() <= 20;
     }
     match /schoolYears/{id} {
-      allow read: if signedIn();
+      allow read: if canReadSetup();
       allow create: if admin() && id.matches('20[0-9]{2}-20[0-9]{2}')
         && request.resource.data.keys().hasOnly(['label','createdAt'])
         && request.resource.data.label == id && request.resource.data.createdAt == request.time;
     }
     match /sections/{id} {
-      allow read: if signedIn();
+      allow read: if canReadSetup();
       allow create, update: if admin()
         && request.resource.data.keys().hasAll(['name','grade','archived'])
         && request.resource.data.keys().hasOnly(['name','grade','archived'])
@@ -115,9 +140,13 @@ service cloud.firestore {
         && request.resource.data.grade in ['7','8','9','10','11','12']
         && request.resource.data.archived is bool;
     }
+    // Read-only capability probe, no document or migration required.
+    match /accountManagement/{id} {
+      allow get: if id == 'v33' && admin();
+    }
     match /teachers/{id} {
       allow read: if signedIn() && (request.auth.uid == id || admin());
-      allow create: if admin() || (signedIn() && request.auth.uid == id
+      allow create: if (admin() && validProfileCreate()) || (signedIn() && request.auth.uid == id
         && request.auth.token.email_verified == true
         && request.resource.data.keys().hasAll(['name','email','role','advisory','requestedAdvisory','createdAt'])
         && request.resource.data.keys().hasOnly(['name','email','role','advisory','requestedAdvisory','createdAt'])
@@ -127,7 +156,9 @@ service cloud.firestore {
         && request.resource.data.role == 'pending' && request.resource.data.advisory == ''
         && request.resource.data.requestedAdvisory is string && request.resource.data.requestedAdvisory.size() <= 150
         && request.resource.data.createdAt == request.time);
-      allow update, delete: if admin();
+      allow update: if admin() && (regularProfileUpdate() || lifecycleUpdate(id));
+      // Retain the profile as a history/authorization anchor; no client deletion.
+      // Permanent Authentication deletion is a separate trusted-console operation.
     }
     match /scheduleRequests/{id} {
       allow get: if registered() && (id == ownRequestId() || admin());
@@ -145,9 +176,19 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['teacher','slots','status','submittedAt','year']))));
       allow delete: if admin();
     }
+    function scheduleOwnerActive(id) {
+      let owner = get(/databases/$(db)/documents/teachers/$(id)).data;
+      return owner.get('accountStatus','active') == 'active' && owner.role in ['teacher','admin'];
+    }
     match /schedule/{id} {
       allow read: if staff() && (resource.data.teacher == request.auth.uid || admin());
-      allow write: if admin();
+      allow create: if admin() && scheduleOwnerActive(request.resource.data.teacher);
+      // Locked accounts' existing periods may be retired, not extended.
+      allow update: if admin() && (scheduleOwnerActive(request.resource.data.teacher)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeUntil'])
+          && request.resource.data.activeUntil is timestamp
+          && (!('activeUntil' in resource.data) || request.resource.data.activeUntil <= resource.data.activeUntil)));
+      allow delete: if admin();
     }
     match /scores/{id} {
       allow read: if admin();

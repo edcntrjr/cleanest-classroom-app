@@ -1,4 +1,4 @@
-# LRNHS Cleanest Classroom — Mobile App Edition (v3.2)
+# LRNHS Cleanest Classroom — Teacher Account Management (v3.3)
 
 GitHub Pages hosts the existing Firebase web application. Existing Firebase project, authentication accounts, teacher profiles, scores, and schedules are preserved. No production data migration is performed automatically.
 
@@ -11,11 +11,33 @@ Open https://edcntrjr.github.io/cleanest-classroom-app/ on the device. Use **Ins
 
 Use your existing credentials; the installed app uses the same Firebase project, rules and records. No Play Store or App Store account is needed. A network connection is required; the service worker caches only a public offline notice and never caches authenticated content, Firebase requests, or score data. The connection indicator reflects device-reported network status, not a guarantee that Firebase is reachable. New save actions are blocked when the browser reports being offline; a previously started request may still finish after reconnecting. Check its result before retrying. No offline scoring mode is supported.
 
-Updates are served from the existing site; the worker does not force-reload open forms. Close and reopen the app when convenient to pick up the latest deployment. The original app icons are retained. No Firebase rules update is required for v3.2.
+Updates are served from the existing site; the worker does not force-reload open forms. Close and reopen the app when convenient to pick up the latest deployment. The original app icons are retained. The v3.3 teacher account controls require the matching Firestore rules; publish those before merging the upgrade.
 
 ### Release smoke test
 
-After GitHub Pages deploys, install from Android Chrome and iOS Safari on actual devices, open from their home screens, and sign in using separate admin and teacher accounts. Check schedule grid scrolling, scoring preview, teacher role restrictions, logging out, offline notice, reconnecting and reopening. Do not submit real test scores in a production scoring period. Run `npm test` for app, model, DOM and PWA tests; Firebase rules are unchanged.
+After GitHub Pages deploys, install from Android Chrome and iOS Safari on actual devices, open from their home screens, and sign in using separate admin and teacher accounts. Check schedule grid scrolling, scoring preview, teacher role restrictions, logging out, offline notice, reconnecting and reopening. Do not submit real test scores in a production scoring period. Run `npm test` for app, model, DOM and PWA tests; run the Firestore rules suite before deploying v3.3.
+
+## Teacher account management (v3.3)
+
+Go to **School setup → Teacher accounts**. Search by name, email or Firebase UID; filter Active, Pending approval, Deactivated, Archived or All. Existing profiles with no account status field are active by default; their existing role and registration approval state are not changed.
+
+- **Deactivate**: confirmed administrator action that immediately blocks application access (including new schedule requests and scoring on an already signed-in account). The account remains in Authentication; its own profile stays readable so it can see the access-paused screen and log out.
+- **Archive**: blocks access and hides the profile from the default list. Find it using the Archived filter. It preserves the UID, name, advisory, all schedule and score records, and original role.
+- **Reactivate / Restore**: restores that same profile's app access. A previously pending teacher still needs approval. If you disabled the actual login in the Firebase console, re-enable it there separately.
+- **Send password-reset email**: confirms the saved email and sends a Firebase password reset request. Verify it matches the teacher's sign-in email. This does not reveal their password, change their login email, or guarantee delivery; email enumeration protection may suppress errors for nonregistered email addresses.
+- **Permanent removal**: archived account details link to the existing project's Firebase Authentication console. Only a trusted project admin may disable or permanently delete the actual login there. Confirm the exact UID and verify it is unused before deletion; keep the archived Firestore profile. There is no Admin SDK or privileged secret in this static website. No backend, billing upgrade, or additional Firebase project is required for the implemented features.
+
+Account state changes record the last administrator UID and server timestamp; client-side deletion of teacher profiles and changes to administrator access are denied. Account-status controls remain unavailable until the server confirms the new rules via a read-only capability probe; no marker document needs to be created. An open signed-in teacher screen observes its own profile for access changes, and Firestore checks active status independently on every protected operation. A newly created authentication UID would still need admin approval before scoring.
+
+### Timetables and results when teachers leave
+
+Deactivation and archiving do **not** automatically change approved timetables or recalculate historical results. Review future periods promptly under **Schedules**. To retire an inactive teacher's timetable, choose **Edit / submit timetable → Clear draft → Submit schedule for approval**, then approve the empty timetable; it takes effect next Monday in Philippine time. Assign coverage to another authorized teacher as needed. The existing week remains unchanged; unscored scheduled periods can still affect completeness until replacement schedules take effect. Locked teachers cannot receive new approved periods or be imported into a timetable while locked. Restore accounts only after reviewing their assignments; old approved periods are not automatically recreated if retired.
+
+### v3.3 deployment gate
+
+1. Back up the current deployed rules. Publish the matching v3.3 `firestore.rules` to the existing Firebase project before merging this branch to GitHub Pages.
+2. Verify a known active administrator can enter Teacher accounts. Test using a separate test teacher profile; deactivate, try an already-open teacher session and new login, check that schedules and scoring are denied, archive, restore, then check active access and existing results. Do not use a real scoring submission in production to test security.
+3. The older v3.2/v3.1 rules lack status checks. **Do not roll back to older rules after creating an inactive or archived account**; that would restore their database permissions. Keep v3.3 rules even if the UI needs a rollback, and use a reviewed forward fix for any rules problem.
 
 ## Administrator setup (one-time, then yearly)
 

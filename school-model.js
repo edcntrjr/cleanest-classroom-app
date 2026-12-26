@@ -1,5 +1,10 @@
 import {validateSlots} from './schedule-model.js';
 export const LEGACY='legacy';
+// Missing accountStatus is the backward-compatible active state. Unknown values fail closed.
+export const accountState=p=>!p?'unknown':!Object.hasOwn(p,'accountStatus')?'active':['active','inactive','archived'].includes(p.accountStatus)?p.accountStatus:'unknown';
+export const accountActive=p=>accountState(p)==='active'&&['pending','teacher','admin'].includes(p.role);
+export const canChangeAccount=(p,id,actor,next)=>!!p&&id!==actor&&['pending','teacher'].includes(p.role)&&['active','inactive','archived'].includes(accountState(p))&&['active','inactive','archived'].includes(next)&&accountState(p)!==next&&(next!=='inactive'||accountState(p)==='active');
+export const accountLabel=p=>accountState(p)==='active'?(p.role==='pending'?'Pending approval':p.role==='admin'?'Administrator':'Active'):accountState(p)==='inactive'?'Deactivated':accountState(p)==='archived'?'Archived':'Locked (invalid status)';
 export const validYear=y=>typeof y==='string'&&/^20\d{2}-20\d{2}$/.test(y)&&Number(y.slice(5))===Number(y.slice(0,4))+1;
 export const requestKey=(year,uid)=>year===LEGACY?uid:year+'_'+uid;
 export const recordYear=r=>r.year||LEGACY;
@@ -51,6 +56,7 @@ export function parseScheduleRows(rows,teachers,sectionRecords){
       if([teacher,section,day,start,end].some(x=>x===undefined||String(x).trim()===''))throw Error('Missing cell.');
       const ts=teachers.filter(t=>t.id===String(teacher).trim()||normalize(t.email)===normalize(teacher));
       if(ts.length!==1)throw Error('Teacher UID/email not registered or ambiguous.');
+      if(!accountActive(ts[0]))throw Error('Teacher account is deactivated, archived or invalid. Restore access before importing.');
       const ss=sectionRecords.filter(s=>!s.archived&&(s.id===String(section).trim()||normalize(displaySection(s))===normalize(section)||normalize(s.name)===normalize(section)));
       if(ss.length!==1)throw Error('Section is unknown, archived or ambiguous. Use grade and name.');
       const d=normalize(day),w=/^[1-5]$/.test(d)?+d:dayNames.findIndex(n=>n===d||n.slice(0,3)===d)+1;
