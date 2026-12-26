@@ -47,3 +47,77 @@ test('TIKAS production rules: authorization, half points, atomic locks, immutabl
  await assertFails(setDoc(ref(a,'tikasRecognition',week),{year:y,week,policy:'policy',awards:{classroom:[],nook:[],attendance:[],model:[],discipline:[]},publishedAt:serverTimestamp(),publishedBy:'admin'}));
  }finally{await env.cleanup()}
 });
+
+test('coverage defaults and frozen weeks; documented missing approvals are admin-only, immutable and cannot fabricate scores',async()=>{
+ const env=await initializeTestEnvironment({projectId:'demo-tikas-coverage',firestore:{rules:readFileSync('firestore.rules','utf8')}});
+ try{
+  const a=env.authenticatedContext('admin').firestore(),t=env.authenticatedContext('teacher').firestore(),anon=env.unauthenticatedContext().firestore();
+  const ref=(db,c,id)=>doc(db,c,id);
+  const next=weekStart(Date.now())+7*86400000,prior=next-14*86400000,prevId=y+'_'+ruleDate(prior),nextId=y+'_'+ruleDate(next);
+  const weekData=start=>({year:y,start:Timestamp.fromMillis(start),policy:'policy',sections:{a:'A',b:'B',c:'C'},areas:{n:'Nook'},nookTargets:['n'],createdAt:serverTimestamp(),createdBy:'admin'});
+  await env.withSecurityRulesDisabled(async ctx=>{const z=ctx.firestore();
+   for(const [id,role] of [['admin','admin'],['teacher','teacher']])await setDoc(ref(z,'teachers',id),{name:id,role,advisories:{[y]:''}});
+   await setDoc(ref(z,'schoolSettings','main'),{activeYear:y});
+   await setDoc(ref(z,'tikasPolicies','policy'),p);
+   await setDoc(ref(z,'tikasSettings',y),{enabled:true,policy:'policy'});
+   await setDoc(ref(z,'tikasWeeks',prevId),{...weekData(prior),minimumCoverage:80});
+   await setDoc(ref(z,'tikasAssessments',dutyId(y,prior,'classroom','b')),{target:'b'});
+   await setDoc(ref(z,'tikasClosures',y+'_'+ruleDate(prior+86400000)),{year:y,date:Timestamp.fromMillis(prior+86400000),closed:true,reason:'School closure'});
+  });
+  const setting=minimum=>({minimum,updatedAt:serverTimestamp(),updatedBy:'admin'});
+  await assertFails(setDoc(ref(t,'tikasCoverage',y),setting(80)));
+  await assertFails(setDoc(ref(a,'tikasCoverage',y),setting(0)));
+  await assertFails(setDoc(ref(a,'tikasCoverage',y),setting(81.5)));
+  await assertFails(setDoc(ref(a,'tikasWeeks',nextId),{...weekData(next),minimumCoverage:70}));
+  await assertSucceeds(setDoc(ref(a,'tikasWeeks',nextId),{...weekData(next),minimumCoverage:80}));
+  await assertSucceeds(setDoc(ref(a,'tikasCoverage',y),setting(90)));
+  await assertFails(updateDoc(ref(a,'tikasWeeks',prevId),{minimumCoverage:90}));
+  await assertFails(updateDoc(ref(a,'tikasWeeks',nextId),{minimumCoverage:90,sections:{a:'Changed'}}));
+  await assertFails(updateDoc(ref(t,'tikasWeeks',nextId),{minimumCoverage:90}));
+  await assertSucceeds(updateDoc(ref(a,'tikasWeeks',nextId),{minimumCoverage:90}));
+  const approval=(ms,target='a',week=prevId)=>({year:y,week,date:Timestamp.fromMillis(ms),kind:'classroom',target,reason:'No eligible replacement was available',approvedAt:serverTimestamp(),approvedBy:'admin'});
+  const put=(actor,ms,target='a',week=prevId,extra={})=>setDoc(ref(actor,'tikasMissing',dutyId(y,ms,'classroom',target)),{...approval(ms,target,week),...extra});
+  await assertFails(put(t,prior));
+  await assertFails(put(a,next,'a',nextId));
+  await assertFails(put(a,prior,'b'));
+  await assertFails(put(a,prior+86400000));
+  await assertFails(put(a,prior,'fake'));
+  await assertFails(put(a,prior,'a',prevId,{reason:''}));
+  await assertSucceeds(put(a,prior));
+  const m=ref(a,'tikasMissing',dutyId(y,prior,'classroom','a'));
+  await assertFails(updateDoc(m,{reason:'changed'}));await assertFails(deleteDoc(m));
+  await assertFails(getDoc(ref(t,'tikasMissing',m.id)));await assertFails(getDoc(ref(anon,'tikasMissing',m.id)));
+  await assertSucceeds(setDoc(ref(a,'tikasRecognition',prevId),{year:y,week:prevId,policy:'policy',awards:{classroom:[],nook:[],model:[],attendance:[],discipline:[]},publishedAt:serverTimestamp(),publishedBy:'admin'}));
+  await assertFails(put(a,prior,'c'));
+ }finally{await env.cleanup()}
+});
+
+test('expired duties cannot be erased; replacement atomically retains missed assessor audit',async()=>{
+ // Only time comparison is simulated: current Monday 09:00 PHT, so early slot missed and late slot open.
+ const monday=weekStart(Date.now())+7*86400000,wi=y+'_'+ruleDate(monday),dt=Timestamp.fromMillis(monday);
+ const when=monday+540*60000;
+ const rules=readFileSync('firestore.rules','utf8').replace(
+  "request.time >= d.date+duration.value(d.end+11,'m')",
+  "timestamp.value("+when+") >= d.date+duration.value(d.end+11,'m')");
+ // Integer epoch milliseconds are accepted by timestamp.value.
+ const env=await initializeTestEnvironment({projectId:'demo-tikas-recovery',firestore:{rules}});
+ try{
+  const a=env.authenticatedContext('admin').firestore(),t=env.authenticatedContext('teacher').firestore(),id=dutyId(y,monday,'classroom','a');
+  const ref=(db,c,id)=>doc(db,c,id);
+  const early={...d('a'),date:dt,week:wi};
+  const late={...early,teacher:'other',slot:'late',start:540,end:600};
+  await env.withSecurityRulesDisabled(async ctx=>{const z=ctx.firestore();
+   for(const [id,role] of [['admin','admin'],['teacher','teacher'],['other','teacher']])await setDoc(ref(z,'teachers',id),{name:id,role,advisories:{[y]:''}});
+   await setDoc(ref(z,'schoolSettings','main'),{activeYear:y});
+   await setDoc(ref(z,'tikasSettings',y),{enabled:true,policy:'policy'});
+   await setDoc(ref(z,'tikasWeeks',wi),{year:y,start:dt,policy:'policy',sections:{a:'A'},areas:{},nookTargets:[]});
+   await setDoc(ref(z,'tikasDuties',id),early);
+   await setDoc(ref(z,'schedule','late'),{year:y,sectionId:'a',section:'a',teacher:'other',counted:true,day:1,start:540,end:600});
+  });
+  const r=ref(a,'tikasDuties',id),auditId=id+'_teacher',audit={duty:id,year:y,week:wi,date:dt,kind:'classroom',target:'a',teacher:'teacher',replacement:'other',at:serverTimestamp(),by:'admin'};
+  await assertFails(deleteDoc(r));await assertFails(setDoc(r,late));await assertFails(setDoc(ref(a,'tikasMissedReplacements',auditId),audit));
+  const b=writeBatch(a);b.set(r,late);b.set(ref(a,'tikasMissedReplacements',auditId),audit);await assertSucceeds(b.commit());
+  await assertSucceeds(getDoc(ref(a,'tikasMissedReplacements',auditId)));
+  await assertFails(getDoc(ref(t,'tikasMissedReplacements',auditId)));await assertFails(deleteDoc(ref(a,'tikasMissedReplacements',auditId)));
+ }finally{await env.cleanup()}
+});
