@@ -7,26 +7,26 @@ service cloud.firestore {
     function me() { return get(profilePath()).data; }
     // Profiles created before v3.3 have no accountStatus and remain active.
     function profileActive() { return me().get('accountStatus','active') == 'active'; }
-    function registered() { return hasProfile() && profileActive() && me().role in ['pending','teacher','admin']; }
+    function registered() { return hasProfile() && profileActive() && me().role in ['pending','teacher','admin','officer']; }
     function staff() { return hasProfile() && profileActive() && me().role in ['teacher','admin']; }
     function admin() { return hasProfile() && profileActive() && me().role == 'admin'; }
     // Unregistered, signed-in users still need the section list to register.
     function canReadSetup() { return signedIn() && (!hasProfile() || registered()); }
     function lifecycleFields() { return ['accountStatus','accountStatusAt','accountStatusBy']; }
     function validProfileCreate() {
-      return request.resource.data.role in ['pending','teacher','admin']
+      return request.resource.data.role in ['pending','teacher','admin','officer']
         && !request.resource.data.keys().hasAny(lifecycleFields());
     }
     function regularProfileUpdate() {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(lifecycleFields())
         && (request.resource.data.role == resource.data.role
-          || (resource.data.role == 'pending' && request.resource.data.role == 'teacher'
+          || (resource.data.role == 'pending' && request.resource.data.role in ['teacher','officer']
             && resource.data.get('accountStatus','active') == 'active'));
     }
     function lifecycleUpdate(id) {
       let old = resource.data.get('accountStatus','active');
       let next = request.resource.data.accountStatus;
-      return id != request.auth.uid && resource.data.role in ['teacher','pending']
+      return id != request.auth.uid && resource.data.role in ['teacher','pending','officer']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(lifecycleFields())
         && old in ['active','inactive','archived'] && next in ['active','inactive','archived']
         && old != next && (next != 'inactive' || old == 'active')
@@ -163,7 +163,7 @@ service cloud.firestore {
     match /scheduleRequests/{id} {
       allow get: if registered() && (id == ownRequestId() || admin());
       allow list: if admin();
-      allow create, update: if admin() || (registered() && id == ownRequestId()
+      allow create, update: if admin() || (registered() && me().role != 'officer' && id == ownRequestId()
         && request.resource.data.teacher == request.auth.uid
         && request.resource.data.status == 'pending'
         && request.resource.data.slots is list && request.resource.data.slots.size() <= 50
@@ -192,7 +192,7 @@ service cloud.firestore {
     }
     match /scores/{id} {
       allow read: if admin();
-      allow create: if staff() && valid(id, request.resource.data);
+      allow create: if staff() && !tikasEnabled(activeYear()) && valid(id, request.resource.data);
     }
     function rating(n) { return n is int && n in [1,2,3,4,5]; }
     function optionalRating(n) { return n is int && n in [0,1,2,3,4,5]; }
@@ -251,6 +251,207 @@ service cloud.firestore {
         && t.dayOfWeek() == p.day && m >= p.start && m <= p.end + 10
         && s.at == when && s.counted is bool && validScope(p,s)
         && ratingsFor(s,rubricForYearAt(activeYear(),when));
+    }
+
+    // PROJECT TIKAS: additive records; legacy scoring is disabled only after explicit activation.
+    function tikasUser() { return signedIn() && tikasRole(me()); }
+    function tikasRole(p) { return p.get('accountStatus','active') == 'active' && p.role in ['teacher','admin','officer']; }
+    function tikasSetting(y) { return /databases/$(db)/documents/tikasSettings/$(y); }
+    function tikasEnabled(y) { return exists(tikasSetting(y)) && get(tikasSetting(y)).data.enabled == true; }
+    function tikasPolicy(id) { return /databases/$(db)/documents/tikasPolicies/$(id); }
+    function tikasWeek(id) { return /databases/$(db)/documents/tikasWeeks/$(id); }
+    function tikasDuty(id) { return /databases/$(db)/documents/tikasDuties/$(id); }
+    function tikasScore(id) { return /databases/$(db)/documents/tikasAssessments/$(id); }
+    function tikasLock(id) { return /databases/$(db)/documents/tikasTeacherDays/$(id); }
+    function datePart(t) {
+      let l = t + duration.value(8,'h');
+      return string(l.year()) + '-' + string(l.month()) + '-' + string(l.day());
+    }
+    function localMidnight(t) { let l = t + duration.value(8,'h'); return l == l.date(); }
+    function schoolDay(t) { return (t + duration.value(8,'h')).dayOfWeek() in [1,2,3,4,5]; }
+    function closurePath(y,t) { return /databases/$(db)/documents/tikasClosures/$(y + '_' + datePart(t)); }
+    function isClosed(y,t) { return exists(closurePath(y,t)) && get(closurePath(y,t)).data.closed == true; }
+    function kind(k) { return k in ['classroom','nook','discipline','attendance']; }
+    function safeKey(s) { return s is string && s.matches('[A-Za-z0-9_-]{1,150}'); }
+    function within(n,max) { return n is int && n >= 0 && n <= max; }
+    function textValue(x,max) { return x is string && x.size() > 0 && x.size() <= max; }
+    function exact(o,keys) { return o.keys().hasAll(keys) && o.keys().hasOnly(keys); }
+    // Policy definitions are administrator-authored. Validate scoring bounds here;
+    // descriptive strings and per-criterion names are also validated by the editor.
+    function weightAt(c,i) { return c.size() > i ? c[i].weight : 0; }
+    function rubricT(r) {
+      let c = r.criteria;
+      return r.step in [1,2] && r.interval in [5,10]
+        && c is list && c.size() in [1,2,3,4,5,6]
+        && weightAt(c,0)+weightAt(c,1)+weightAt(c,2)+weightAt(c,3)+weightAt(c,4)+weightAt(c,5) == 100;
+    }
+    function modelWeights(w) {
+      return exact(w,['cleanliness','attendance','discipline','uniform','id','punctuality'])
+        && within(w.cleanliness,100) && within(w.attendance,100) && within(w.discipline,100)
+        && within(w.uniform,100) && within(w.id,100) && within(w.punctuality,100)
+        && w.cleanliness+w.attendance+w.discipline+w.uniform+w.id+w.punctuality == 100;
+    }
+    match /tikasPolicies/{id} {
+      allow read: if tikasUser();
+      allow create: if admin() && safeKey(id)
+        && exact(request.resource.data,['year','classroom','nook','discipline','weights','createdAt','createdBy'])
+        && request.resource.data.year == activeYear() && activeYear() != 'legacy'
+        && rubricT(request.resource.data.classroom) && rubricT(request.resource.data.nook)
+        && rubricT(request.resource.data.discipline) && modelWeights(request.resource.data.weights)
+        && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time;
+    }
+    match /tikasPolicyDrafts/{y} {
+      allow read: if admin();
+      allow create,update: if admin() && y == activeYear()
+        && exact(request.resource.data,['classroom','nook','discipline','weights','updatedAt','updatedBy'])
+        && request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
+    }
+    match /tikasSettings/{y} {
+      allow read: if tikasUser();
+      allow create,update: if admin() && y == activeYear() && y != 'legacy'
+        && exact(request.resource.data,['enabled','policy'])
+        && request.resource.data.enabled == true && safeKey(request.resource.data.policy)
+        && getAfter(tikasPolicy(request.resource.data.policy)).data.year == y;
+    }
+    match /tikasAreas/{id} {
+      allow read: if tikasUser();
+      allow create,update: if admin() && safeKey(id)
+        && exact(request.resource.data,['name','group','responsible','active','nookAward'])
+        && textValue(request.resource.data.name,100) && textValue(request.resource.data.group,80)
+        && request.resource.data.responsible is string && request.resource.data.active is bool && request.resource.data.nookAward is bool;
+    }
+    function ownerProfile(id) { return get(/databases/$(db)/documents/teachers/$(id)).data; }
+    function personEligible(d) { return profileEligible(d,ownerProfile(d.teacher)); }
+    function profileEligible(d,p) {
+      return p.get('accountStatus','active') == 'active'
+        && p.role in ['teacher','admin','officer']
+        && (d.kind != 'classroom' || p.role in ['teacher','admin'])
+        && (d.kind == 'nook'
+          ? get(/databases/$(db)/documents/tikasAreas/$(d.target)).data.responsible != d.teacher
+          : d.year in p.get('advisories',{}) && p.advisories[d.year] != d.target);
+    }
+    function eligibleSlot(d,when) {
+      let s = get(/databases/$(db)/documents/schedule/$(d.slot)).data;
+      return s.teacher == d.teacher && s.year == d.year && s.sectionId == d.target
+        && s.counted == true && s.day == (d.date + duration.value(8,'h')).dayOfWeek()
+        && s.start == d.start && s.end == d.end
+        && (!('activeFrom' in s) || when >= s.activeFrom)
+        && (!('activeUntil' in s) || when < s.activeUntil);
+    }
+    match /tikasWeeks/{id} {
+      allow read: if tikasUser();
+      allow create: if admin() && exact(request.resource.data,['year','start','policy','sections','areas','nookTargets','createdAt','createdBy'])
+        && request.resource.data.year == activeYear() && tikasEnabled(activeYear())
+        && request.resource.data.start is timestamp && localMidnight(request.resource.data.start)
+        && (request.resource.data.start+duration.value(8,'h')).dayOfWeek() == 1
+        && request.resource.data.start+duration.value(5,'d') > request.time
+        && request.resource.data.start < request.time+duration.value(35,'d')
+        && id == activeYear()+'_'+datePart(request.resource.data.start)
+        && request.resource.data.policy == get(tikasSetting(activeYear())).data.policy
+        && request.resource.data.sections is map && request.resource.data.sections.size() > 0 && request.resource.data.sections.size() <= 200
+        && request.resource.data.areas is map && request.resource.data.areas.size() <= 200
+        && request.resource.data.nookTargets is list && request.resource.data.nookTargets.size() <= 200
+        && request.resource.data.areas.keys().hasAll(request.resource.data.nookTargets)
+        && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time;
+    }
+    function validDuty(id,d) {
+      let w = get(tikasWeek(d.week)).data;
+      return exact(d,['year','date','week','kind','target','teacher','slot','start','end','policy'])
+        && d.year == activeYear() && tikasEnabled(d.year) && kind(d.kind)
+        && safeKey(d.target) && safeKey(d.teacher) && safeKey(d.week) && safeKey(d.policy)
+        && d.date is timestamp && localMidnight(d.date) && schoolDay(d.date)
+        && d.date+duration.value(1,'d') > request.time
+        && id == d.year+'_'+datePart(d.date)+'_'+d.kind+'_'+d.target
+        && w.year == d.year && w.policy == d.policy && d.date >= w.start && d.date < w.start+duration.value(5,'d')
+        && (d.kind == 'nook' ? d.target in w.areas : d.target in w.sections)
+        && within(d.start,1430) && within(d.end,1430) && d.start < d.end
+        && personEligible(d) && (d.kind == 'classroom' ? safeKey(d.slot) && eligibleSlot(d,d.date+duration.value(d.start,'m')) : d.slot == '');
+    }
+    match /tikasDuties/{id} {
+      allow read: if tikasUser() && (admin() || resource.data.teacher == request.auth.uid);
+      allow create,update: if admin() && !exists(tikasScore(id)) && validDuty(id,request.resource.data);
+      allow delete: if admin() && !exists(tikasScore(id)) && resource.data.date+duration.value(1,'d') > request.time;
+    }
+    match /tikasTemplates/{id} {
+      allow read: if admin();
+      allow create,update: if admin() && request.resource.data.year == activeYear();
+      allow delete: if admin();
+    }
+    match /tikasClosures/{id} {
+      allow read: if tikasUser();
+      allow create,update: if admin() && exact(request.resource.data,['year','date','closed','reason'])
+        && request.resource.data.year == activeYear() && request.resource.data.date is timestamp
+        && localMidnight(request.resource.data.date) && schoolDay(request.resource.data.date)
+        && request.resource.data.date+duration.value(1,'d') > request.time
+        && id == activeYear()+'_'+datePart(request.resource.data.date)
+        && request.resource.data.closed is bool && textValue(request.resource.data.reason,200);
+    }
+    function ratingsT(v,r) {
+      let c = r.criteria;
+      return v is list && v.size() == c.size()
+        && v.hasAny([2,3,4,5,6,7,8,9,10])
+        && (r.step == 1 ? v.hasOnly([0,2,3,4,5,6,7,8,9,10]) : v.hasOnly([0,2,4,6,8,10]))
+        && (!v.hasAny([0]) || (
+          (v[0] != 0 || c[0].na == true)
+          && (c.size() <= 1 || v[1] != 0 || c[1].na == true)
+          && (c.size() <= 2 || v[2] != 0 || c[2].na == true)
+          && (c.size() <= 3 || v[3] != 0 || c[3].na == true)
+          && (c.size() <= 4 || v[4] != 0 || c[4].na == true)
+          && (c.size() <= 5 || v[5] != 0 || c[5].na == true)));
+    }
+    function countsT(k,c) {
+      return c is map && (k == 'classroom'
+        ? exact(c,['present','uniform','id','uniformExempt','idExempt'])
+          && within(c.present,2000) && within(c.uniform,c.present) && within(c.id,c.present)
+          && within(c.uniformExempt,c.present-c.uniform) && within(c.idExempt,c.present-c.id)
+        : k == 'attendance'
+          ? exact(c,['enrolled','present','late']) && within(c.enrolled,2000)
+            && within(c.present,c.enrolled) && within(c.late,c.present)
+          : c.size() == 0);
+    }
+    function teacherDayId(d) { return d.year+'_'+datePart(d.date)+'_'+d.teacher; }
+    function atomicLock(id,d) {
+      let p = tikasLock(teacherDayId(d));
+      return !exists(p) && getAfter(p).data.assessment == id;
+    }
+    function validTikasScore(id,s) { return validTikasScoreAt(id,s,request.time); }
+    function validTikasScoreAt(id,s,when) {
+      let d = get(tikasDuty(id)).data;
+      let local = when+duration.value(8,'h');
+      let minute = local.hours()*60+local.minutes();
+      return exact(s,['year','date','week','kind','target','teacher','policy','ratings','counts','at'])
+        && s.teacher == request.auth.uid && s.teacher == d.teacher
+        && s.year == d.year && s.year == get(yearPath()).data.activeYear && get(tikasSetting(s.year)).data.enabled == true
+        && s.date == d.date && s.week == d.week && s.kind == d.kind && s.target == d.target && s.policy == d.policy
+        && s.at == request.time && datePart(when) == datePart(d.date)
+        && !isClosed(d.year,d.date) && minute >= d.start && minute <= d.end+10
+        && profileEligible(d,me())
+        && (d.kind != 'classroom' || (eligibleSlot(d,when) && atomicLock(id,d)))
+        && countsT(s.kind,s.counts)
+        && (s.kind == 'attendance' ? s.ratings == [] : ratingsT(s.ratings,get(tikasPolicy(s.policy)).data[s.kind]));
+    }
+    match /tikasAssessments/{id} {
+      allow read: if tikasUser() && (admin() || resource.data.teacher == request.auth.uid);
+      allow create: if tikasUser() && validTikasScore(id,request.resource.data);
+    }
+    match /tikasTeacherDays/{id} {
+      allow get: if admin() || (tikasUser() && resource.data.teacher == request.auth.uid);
+      allow create: if tikasUser() && exact(request.resource.data,['assessment','teacher'])
+        && request.resource.data.teacher == request.auth.uid
+        && !exists(tikasScore(request.resource.data.assessment))
+        && getAfter(tikasScore(request.resource.data.assessment)).data.teacher == request.auth.uid
+        && getAfter(tikasScore(request.resource.data.assessment)).data.kind == 'classroom'
+        && id == teacherDayId(getAfter(tikasScore(request.resource.data.assessment)).data);
+    }
+    match /tikasRecognition/{id} {
+      allow read: if tikasUser();
+      allow create: if admin() && exact(request.resource.data,['year','week','policy','awards','publishedAt','publishedBy'])
+        && id == request.resource.data.week
+        && request.resource.data.year == get(tikasWeek(id)).data.year
+        && request.resource.data.policy == get(tikasWeek(id)).data.policy
+        && request.time >= get(tikasWeek(id)).data.start+duration.value(5,'d')
+        && exact(request.resource.data.awards,['classroom','nook','model','attendance','discipline'])
+        && request.resource.data.publishedAt == request.time && request.resource.data.publishedBy == request.auth.uid;
     }
   }
 }

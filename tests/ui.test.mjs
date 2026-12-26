@@ -11,6 +11,7 @@ test('mocked DOM flow: teacher clicks timetable, submits, admin approves next we
  try{
  const result=await dom.window.eval(model+'\n'+rubric+`
 const config={},legacySections=['Section A','Section B'];
+const createTikas=({legacyScore})=>({today:legacyScore,recognition:()=>{},assignments:()=>{},reports:()=>{},policyEditor:()=>{}});
 const initializeApp=()=>({}),getAuth=()=>({}),getFirestore=()=>({});
 const signIn=()=>Promise.resolve(),resetCalls=[],reset=async(a,email)=>resetCalls.push(email),signOut=signIn;
 const stamp=ms=>({toMillis:()=>ms,isEqual:o=>o.toMillis()===ms});
@@ -25,6 +26,7 @@ const getDocFromServer=async ref=>{if(ref.c==='accountManagement'){if(!rulesRead
 const onSnapshot=(ref,fn)=>{profileListener=()=>fn(snapshot(ref));return()=>{profileListener=null}};
 const getDocs=async q=>{const c=q.c||q;return {docs:Object.entries(data[c]).filter(([id,v])=>!q.w||v[q.w.field]===q.w.val).map(([id])=>snapshot({c,id}))}};
 const setDoc=async(ref,v,opts)=>{data[ref.c][ref.id]=opts?.merge?{...data[ref.c][ref.id],...v}:v};
+const writeBatch=()=>({});
 const runTransaction=async(d,fn)=>fn({get:getDoc,set:setDoc,delete:ref=>delete data[ref.c][ref.id],update:(ref,v)=>Object.assign(data[ref.c][ref.id],v)});
 const confirm=()=>true;
 `+app+`
@@ -99,7 +101,7 @@ const confirm=()=>true;
  const history=JSON.stringify(data.schedule),previousScore=JSON.stringify(data.scores);
  const setupTeachers=async()=>{[...document.querySelectorAll('nav button')].find(b=>b.textContent==='School setup').click();await pause();document.querySelector('#teachersPage').click();await pause()};
  rulesReady=false;await setupTeachers();
- check(!document.querySelector('[data-teacher-inactive]')&&document.querySelector('#v').textContent.includes('Publish the v3.3 Firestore rules'),'controls disabled without capability rule');
+ check(!document.querySelector('[data-teacher-inactive]')&&document.querySelector('#v').textContent.includes('Publish the current Firestore rules'),'controls disabled without capability rule');
  rulesReady=true;await setupTeachers();
  check(!document.querySelector('[data-teacher-inactive="admin"]'),'admin protected');
  document.querySelector('[data-teacher-reset="registered"]').click();await pause();

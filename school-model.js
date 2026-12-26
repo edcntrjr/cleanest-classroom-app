@@ -2,9 +2,9 @@ import {validateSlots} from './schedule-model.js';
 export const LEGACY='legacy';
 // Missing accountStatus is the backward-compatible active state. Unknown values fail closed.
 export const accountState=p=>!p?'unknown':!Object.hasOwn(p,'accountStatus')?'active':['active','inactive','archived'].includes(p.accountStatus)?p.accountStatus:'unknown';
-export const accountActive=p=>accountState(p)==='active'&&['pending','teacher','admin'].includes(p.role);
-export const canChangeAccount=(p,id,actor,next)=>!!p&&id!==actor&&['pending','teacher'].includes(p.role)&&['active','inactive','archived'].includes(accountState(p))&&['active','inactive','archived'].includes(next)&&accountState(p)!==next&&(next!=='inactive'||accountState(p)==='active');
-export const accountLabel=p=>accountState(p)==='active'?(p.role==='pending'?'Pending approval':p.role==='admin'?'Administrator':'Active'):accountState(p)==='inactive'?'Deactivated':accountState(p)==='archived'?'Archived':'Locked (invalid status)';
+export const accountActive=p=>accountState(p)==='active'&&['pending','teacher','admin','officer'].includes(p.role);
+export const canChangeAccount=(p,id,actor,next)=>!!p&&id!==actor&&['pending','teacher','officer'].includes(p.role)&&['active','inactive','archived'].includes(accountState(p))&&['active','inactive','archived'].includes(next)&&accountState(p)!==next&&(next!=='inactive'||accountState(p)==='active');
+export const accountLabel=p=>accountState(p)==='active'?(p.role==='pending'?'Pending approval':p.role==='admin'?'Administrator':p.role==='officer'?'SSLG assessor':'Active'):accountState(p)==='inactive'?'Deactivated':accountState(p)==='archived'?'Archived':'Locked (invalid status)';
 export const validYear=y=>typeof y==='string'&&/^20\d{2}-20\d{2}$/.test(y)&&Number(y.slice(5))===Number(y.slice(0,4))+1;
 export const requestKey=(year,uid)=>year===LEGACY?uid:year+'_'+uid;
 export const recordYear=r=>r.year||LEGACY;
