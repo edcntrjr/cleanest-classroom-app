@@ -1,0 +1,41 @@
+/* Shared touch-friendly layout; desktop keeps the existing navigation and forms. */
+[hidden]{display:none!important}
+html{scroll-padding-top:12px}
+body{overflow-wrap:anywhere;box-sizing:border-box;padding-bottom:max(20px,env(safe-area-inset-bottom))}
+.pwa-heading{display:flex;align-items:center;gap:12px}
+.pwa-heading>div{min-width:0;flex:1}
+.app-mark{width:48px;height:48px;border-radius:12px;flex:none}
+.pwa-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:6px}
+.pwa-tools button{width:auto;padding-inline:14px;font-size:.9rem}
+.connection{display:inline-flex;gap:6px;align-items:center;font-size:.85rem}
+.connection::before{content:"";height:8px;width:8px;border-radius:50%;background:#398d57}
+.connection[data-offline]::before{background:#b36b14}
+#pwaOffline{margin:8px 0}
+#installHelp{max-width:34rem;width:calc(100% - 32px);box-sizing:border-box;border:1px solid #8886;border-radius:16px;padding:20px;color:inherit;background:Canvas}
+#installHelp::backdrop{background:#0007}
+#installHelp ol{padding-left:1.4rem}
+#installHelp li{margin:.6rem 0}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.gridwrap:focus-visible{outline:3px solid #2f9690;outline-offset:2px}
+.gridwrap{max-width:100%;overscroll-behavior-inline:contain}
+.mobile-grid-hint{display:none}
+@media(max-width:650px){
+ body{padding:12px max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+ .pwa-heading{gap:10px}.app-mark{width:44px;height:44px}.subhead{font-size:10px;letter-spacing:.025em}h1{font-size:1.5rem}
+ nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ nav button{min-width:0;width:100%;margin:0;min-height:46px;font-size:14px}
+ .toolbar>*,.compact>*{min-width:0;flex:1 1 140px}
+ .list-row>*{min-width:0}
+ .panel,.criterion-card{padding:12px}
+ .gridwrap{border:1px solid #8885;border-radius:8px}
+ #weekGrid{min-width:580px}
+ #weekGrid th:first-child{position:sticky;left:0;background:Canvas;z-index:1;min-width:96px;font-size:12px}
+ #weekGrid td button{min-width:78px;min-height:48px;font-size:14px}
+ .mobile-grid-hint{display:block;font-size:.85rem;margin:4px 0;color:inherit;opacity:.8}
+ .rating-grid{grid-template-columns:repeat(auto-fit,minmax(52px,1fr));gap:5px}
+ .rating-grid button{min-height:56px;margin:0;font-size:16px}
+ .rating-grid button small{font-size:11px}
+ .rubric-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .rubric-row button{min-height:44px}
+ input,select,textarea{font-size:16px;min-width:0;max-width:100%}
+}
+@media(display-mode:standalone){body{padding-top:max(12px,env(safe-area-inset-top))}}

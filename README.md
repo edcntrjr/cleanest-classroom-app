@@ -1,6 +1,21 @@
-# LRNHS Cleanest Classroom — School management and configurable rubrics (v3.1)
+# LRNHS Cleanest Classroom — Mobile App Edition (v3.2)
 
 GitHub Pages hosts the existing Firebase web application. Existing Firebase project, authentication accounts, teacher profiles, scores, and schedules are preserved. No production data migration is performed automatically.
+
+## Install the mobile app (PWA)
+
+Open https://edcntrjr.github.io/cleanest-classroom-app/ on the device. Use **Install app** if offered; otherwise follow the built-in instructions:
+- Android: Chrome menu → Install app / Add to Home screen.
+- iPhone or iPad: Safari → Share → Add to Home Screen; enable Open as Web App if offered.
+- Desktop: supported browser's install action.
+
+Use your existing credentials; the installed app uses the same Firebase project, rules and records. No Play Store or App Store account is needed. A network connection is required; the service worker caches only a public offline notice and never caches authenticated content, Firebase requests, or score data. The connection indicator reflects device-reported network status, not a guarantee that Firebase is reachable. New save actions are blocked when the browser reports being offline; a previously started request may still finish after reconnecting. Check its result before retrying. No offline scoring mode is supported.
+
+Updates are served from the existing site; the worker does not force-reload open forms. Close and reopen the app when convenient to pick up the latest deployment. The original app icons are retained. No Firebase rules update is required for v3.2.
+
+### Release smoke test
+
+After GitHub Pages deploys, install from Android Chrome and iOS Safari on actual devices, open from their home screens, and sign in using separate admin and teacher accounts. Check schedule grid scrolling, scoring preview, teacher role restrictions, logging out, offline notice, reconnecting and reopening. Do not submit real test scores in a production scoring period. Run `npm test` for app, model, DOM and PWA tests; Firebase rules are unchanged.
 
 ## Administrator setup (one-time, then yearly)
 
